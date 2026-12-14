@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ArrowLeft, Clipboard, ExternalLink, Eye, EyeOff, FileText, LogOut, Package, Plus, Settings2, ShoppingBag, UserRound } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, Clipboard, ExternalLink, Eye, EyeOff, FileText, LogOut, Package, Plus, RefreshCw, Settings2, ShoppingBag, UserRound } from 'lucide-react';
 import { categories, cities, statuses } from '../catalog.mjs';
 import { api, Brand, Busy, Empty, ErrorText, formatPrice, Notice, PhoneField, useData } from './ui.jsx';
 
@@ -122,7 +122,7 @@ export function Account(props) {
   return <div className="wrap page account-page">
     <div className="section-head page-head"><div><h1>حسابي</h1><p>أهلاً {account.display}</p></div><SignOut {...props}/></div>
     {account.role==='seller'?<Link to="/dashboard" className="button">لوحة التاجر <ArrowLeft size={16}/></Link>:<>
-      <div className="segmented account-tabs">{[['orders','مشترياتي'],['invoices','فواتيري'],['follows','التجّار الذين أتابعهم']].map(([key,label])=><button key={key} className={key===tab?'selected':''} onClick={()=>{setTab(key);setInvoice(null);}}>{label}</button>)}</div>
+      <div className="segmented account-tabs">{[['orders','مشترياتي'],['invoices','فواتيري'],['follows','التجّار الذين أتابعهم']].map(([key,label])=><button key={key} className={key===tab?'selected':''} onClick={()=>{setTab(key);setInvoice(null);buyer.reload();}}>{label}</button>)}</div>
       {!buyer.data?<Busy error={buyer.error}/>:tab==='follows'?(buyer.data.follows.length?<div className="account-follows">{buyer.data.follows.map(s=><Link className="panel" key={s.slug} to={'/merchant/'+s.slug}><UserRound size={22}/><span><strong>{s.display}</strong><br/>{s.name}</span><ArrowLeft size={16}/></Link>)}</div>:<Empty>الحسابات التي تتابعها ستظهر هنا.</Empty>):tab==='invoices'&&invoice?<section className="panel invoice">
         <h2>فاتورة الطلب</h2><p><bdi>#{invoice.id}</bdi></p><p>{invoice.item} — {formatPrice(invoice.price)}</p><p>التوصيل — {formatPrice(invoice.delivery)}</p><p><strong>الإجمالي {formatPrice(invoice.price+invoice.delivery)}</strong></p>
         <div className="inline no-print"><button className="button" onClick={()=>print()}>طباعة الفاتورة</button><button className="button secondary" onClick={()=>setInvoice(null)}>كل الفواتير</button></div>
@@ -214,6 +214,14 @@ export function Dashboard(props) {
   const [filter,setFilter]=useState('');
   const [copied,setCopied]=useState(false);
   const {error,pending,action}=useAction();
+  const reloadSeller=data.reload;
+  useEffect(()=>{
+    if (account?.role!=='seller' || tab!=='orders') return;
+    const refresh=()=>{if (!document.hidden) reloadSeller();};
+    const timer=setInterval(refresh,25000);
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
+  },[account?.role,tab,reloadSeller]);
   if (account===undefined) return <Busy/>;
   if (account?.role!=='seller') return <AuthShell title="لوحة التاجر"><Link className="button" to="/auth?role=seller">دخول التاجر</Link></AuthShell>;
   if (!data.data) return <div className="wrap page"><Busy error={data.error}/></div>;
@@ -226,10 +234,10 @@ export function Dashboard(props) {
       <button className="button secondary" onClick={()=>action(async()=>{await navigator.clipboard.writeText(new URL('/store/'+store.slug,window.location.origin).href);setCopied(true);})}><Clipboard size={16}/>{copied?'تم النسخ':'انسخ رابط المتجر'}</button>
       <button className="button" onClick={()=>{setEdit({});setTab('products');}}><Plus size={18}/>أضف منتجًا</button>
     </div>
-    <div className="segmented account-tabs">{[['orders','الطلبات',ShoppingBag],['products','المنتجات',Package],['store','التخصيص والتوصيل',Settings2]].map(([key,label,Icon])=><button key={key} className={key===tab?'selected':''} onClick={()=>{setTab(key);setEdit(null);}}><Icon size={16}/>{label}</button>)}</div>
+    <div className="segmented account-tabs">{[['orders','الطلبات',ShoppingBag],['products','المنتجات',Package],['store','التخصيص والتوصيل',Settings2]].map(([key,label,Icon])=><button key={key} className={key===tab?'selected':''} onClick={()=>{setTab(key);setEdit(null);data.reload();}}><Icon size={16}/>{label}</button>)}</div>
     <ErrorText>{error}</ErrorText>
     {tab==='orders'&&<>
-      <label className="field order-filter">الحالة<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">كل الطلبات</option>{statuses.map((s,i)=><option key={s} value={i}>{s}</option>)}</select></label>
+      <div className="section-head"><label className="field order-filter">الحالة<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">كل الطلبات</option>{statuses.map((s,i)=><option key={s} value={i}>{s}</option>)}</select></label><button className="button secondary" onClick={data.reload}><RefreshCw size={16}/>تحديث الطلبات</button></div>
       <OrderRows orders={orders.filter(o=>!filter||o.status===Number(filter))}>{o=>transition[o.status].length>0&&<label className="field">تغيير الحالة<select value={o.status} disabled={pending} onChange={e=>{const status=e.target.value;action(async()=>{await api('/seller/order',{id:o.id,status});data.reload();});}}><option value={o.status}>{statuses[o.status]}</option>{transition[o.status].map(i=><option key={i} value={i}>{statuses[i]}</option>)}</select></label>}</OrderRows>
     </>}
     {tab==='products'&&(edit?<ProductForm key={edit.product?.id||'new'} product={edit.product} reload={data.reload} close={()=>setEdit(null)}/>:products.length?<div className="dashboard-products">{products.map(p=><article className="panel" key={p.id}>{p.image?<img src={p.image} alt=""/>:<Package/>}<div><h3>{p.name}</h3><p>{formatPrice(p.price)} · {p.hidden?'مخفي':p.published?'منشور في السوق':'في المتجر فقط'}</p></div><button className="button secondary" onClick={()=>setEdit({product:p})}>تعديل</button></article>)}</div>:<Empty>أضف منتجك الأول ليظهر في صفحة متجرك.</Empty>)}

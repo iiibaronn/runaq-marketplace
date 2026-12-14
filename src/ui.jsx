@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Mail, MessageCircle, Phone, ShoppingBag } from 'lucide-react';
 import { categories } from '../catalog.mjs';
 
@@ -15,14 +15,15 @@ export async function api(path,data) {
 }
 export function useData(path) {
   const [state,set] = useState({});
-  const [revision,reload] = useState(0);
+  const [revision,bump] = useState(0);
+  const reload=useCallback(()=>bump(n=>n+1),[]);
   useEffect(()=>{
     if (!path) return;
     let active=true;
     api(path).then(data=>active&&set({path,data}), error=>active&&set({path,error:error.message}));
     return ()=>{active=false;};
   },[path,revision]);
-  return {...(state.path===path?state:{}),reload:()=>reload(n=>n+1)};
+  return {...(state.path===path?state:{}),reload};
 }
 export function Reveal({as:Tag='div',className='',children,style,...rest}) {
   const node=useRef(null);
