@@ -120,7 +120,10 @@ function Hero() {
       <div><h1 id="welcome-heading">جمعنالك كل شيء<br/>في مكان واحد.</h1>
         <p>تسوّق من بيتك من متاجر ليبية، وكل شيء يوصلك لعندك.</p>
       </div>
-      <Link to="/catalog" className="button">تسوّق الآن <ArrowLeft size={19}/></Link>
+      <div className="hero-actions">
+        <Link to="/catalog" className="button">تسوّق الآن <ArrowLeft size={19}/></Link>
+        <a href="/aero-drift/index.html" className="text-link">معرض الأحذية التفاعلي <ArrowUpLeft size={16}/></a>
+      </div>
     </div>
   </section>;
 }
