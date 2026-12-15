@@ -78,7 +78,9 @@ function App() {
     </div>{searchOpen&&<form className="wrap quick-search" onSubmit={e=>{e.preventDefault();routeTo('/catalog?q='+encodeURIComponent(query.trim()));}}><input aria-label="ابحث في رونق" autoFocus value={query} onChange={e=>setQuery(e.target.value)} placeholder="شن تدور عليه؟"/><button className="button">بحث</button></form>}</header>
     <main id="content">{page}</main>
     <Footer Link={Link}/>
-    <nav className="dock" aria-label="التنقل السريع"><TabBar dir="ltr" aria-label="أقسام رونق" items={navItems} value={active} onValueChange={routeTo}/></nav>
+    <nav className="dock" aria-label="التنقل السريع" data-theme="light">
+      <TabBar className="dock-tab-bar" dir="ltr" aria-label="أقسام رونق" items={navItems} value={active} onValueChange={routeTo}/>
+    </nav>
   </>;
 }
 

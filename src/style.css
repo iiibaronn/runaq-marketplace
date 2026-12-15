@@ -13,7 +13,14 @@
   --paper:#f6f6ef;--surface:#fdfdf8;--white:#fff;--ink:#192c25;--muted:#53665b;
   --pine:#123e32;--pine-deep:#0d2d25;--mint:#dbefdf;--lime:#dbebaf;--line:#dbe3d8;
   --sand:#e9e9da;--white-muted:#c9ded1;--error:#92362e;--error-bg:#fbefeb;
-  --shadow:0 20px 55px #193b2921;--dock:rgba(245,252,240,.78);--dock-border:rgba(255,255,255,.98);
+  --shadow:0 20px 55px #193b2921;--offer-chip:rgba(245,252,240,.78);
+ --glass-surface:rgb(247 252 249 / .45);
+ --glass-highlight:rgb(255 255 255 / .48);
+ --glass-lowlight:rgb(224 243 233 / .06);
+ --glass-edge:rgb(255 255 255 / .8);
+ --glass-edge-shadow:rgb(28 51 41 / .22);
+ --glass-shadow:rgb(20 43 34 / .18);
+ --glass-current:rgb(30 82 61 / .13);
   --font:'Plex Arabic',system-ui,sans-serif;--display:'Amiri',Georgia,serif;--latin:Georgia,serif;
   --wrap:1280px;--round:26px;--motion:cubic-bezier(.2,.75,.2,1);
 }
@@ -30,7 +37,7 @@ h1,h2,h3{line-height:1.24;min-width:0;overflow-wrap:break-word}
 p{max-width:65ch}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--pine);outline-offset:4px}
 .wrap{width:min(var(--wrap),calc(100% - 88px));margin-inline:auto}
-.welcome{background:var(--pine);color:var(--white);text-align:center;padding:7px 14px;font-size:.8rem;display:flex;align-items:center;justify-content:center;gap:8px}
+.welcome{color:var(--muted);text-align:center;padding:7px 14px;font-size:.8rem;display:flex;align-items:center;justify-content:center;gap:8px}
 .header{background:var(--paper);border-bottom:1px solid var(--line);position:relative;z-index:3}
 .header-row{min-height:79px;display:flex;align-items:center;justify-content:space-between;gap:20px}
 .brand{display:inline-grid;justify-items:center;line-height:1;color:inherit;min-width:66px}
@@ -59,10 +66,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
  padding-top:25px;
 }
 .hero{
- background:var(--pine-deep);
+ background:var(--surface);
+ border:1px solid var(--line);
  border-radius:32px;
  overflow:hidden;
- color:var(--white);
+ color:var(--ink);
  min-width:0;
 }
 .campaign-media{
@@ -90,9 +98,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
  padding:clamp(24px,4vw,50px);
 }
 .hero h1{font-family:var(--display);font-size:clamp(2.55rem,5.05vw,4.65rem);font-weight:700;line-height:1.07}
-.hero p{margin-top:11px;color:var(--white-muted);font-size:clamp(.97rem,1.6vw,1.15rem)}
-.hero .button{background:var(--lime);color:var(--pine-deep);padding-inline:24px;min-height:49px;flex:none}
-.hero .button:hover{background:var(--white)}
+.hero p{margin-top:11px;color:var(--muted);font-size:clamp(.97rem,1.6vw,1.15rem)}
+.hero .button{padding-inline:24px;min-height:49px;flex:none}
 .offers{
  min-width:0;
  min-height:0;
@@ -160,7 +167,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
  box-sizing:content-box;
  padding:6px;
  border-radius:50%;
- background:var(--dock);
+ background:var(--offer-chip);
  color:var(--pine-deep);
 }
 .offers-empty{align-self:start;margin:5px 14px 14px}
@@ -222,10 +229,49 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .footer-grid a:hover{color:var(--white)}
 .footer-base{margin-top:28px;padding-top:18px;border-top:1px solid var(--muted);display:flex;align-items:center;justify-content:space-between;color:var(--white-muted)}
 .social a:hover{background:var(--mint)}
-.dock{position:fixed;z-index:15;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);border-radius:30px;background:var(--dock);backdrop-filter:blur(14px) saturate(145%);-webkit-backdrop-filter:blur(14px) saturate(145%);box-shadow:var(--shadow),inset 0 1px 1px var(--dock-border);border:1px solid var(--dock-border);padding:4px;max-width:calc(100% - 22px);color:var(--pine)}
-.dock [role=tablist]{font-family:var(--font);isolation:isolate;--lg-foreground:var(--pine-deep);--lg-fill:var(--pine);--lg-tab-vivid:var(--pine)}
-.dock [role=tab]{color:var(--pine-deep);min-width:63px}
-.dock [role=tab] svg{width:21px;height:21px;stroke-width:1.8;opacity:1}
+.dock{
+ position:fixed;
+ z-index:15;
+ bottom:max(12px,env(safe-area-inset-bottom));
+ left:50%;
+ transform:translateX(-50%);
+ display:flex;
+ max-width:calc(100% - 20px);
+}
+.dock .dock-tab-bar{
+ --lg-tab-width:clamp(66px,21vw,76px);
+ --lg-tab-height:54px;
+ --lg-tab-inset:5px;
+ --lg-foreground:var(--pine-deep);
+ --lg-fill:var(--pine-deep);
+ --lg-tab-vivid:var(--pine-deep);
+ --lg-tab-selection:var(--glass-current);
+ --lg-lens:var(--glass-highlight);
+ --lg-ring:var(--pine);
+ font-family:var(--font);
+}
+.dock-tab-bar > .lg-tab-bar-glass.lg-glass{
+ background-color:var(--glass-surface);
+ background-image:linear-gradient(160deg,var(--glass-highlight),var(--glass-lowlight) 65%),var(--lg-rim,none);
+ -webkit-backdrop-filter:blur(19px) saturate(155%) brightness(1.08);
+ backdrop-filter:blur(19px) saturate(155%) brightness(1.08);
+ box-shadow:inset 0 1px 1px var(--glass-edge),
+            inset 0 0 0 1px var(--glass-edge),
+            0 0 0 .5px var(--glass-edge-shadow),
+            0 7px 24px var(--glass-shadow);
+}
+.dock .lg-tab-icon > svg{width:22px;height:22px;stroke-width:1.8}
+.dock .lg-tab-text{font-size:11px;font-weight:600}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ .dock-tab-bar > .lg-tab-bar-glass.lg-glass{background-color:var(--surface)}
+}
+@media (prefers-reduced-transparency:reduce){
+ .dock-tab-bar > .lg-tab-bar-glass.lg-glass{
+  background-color:var(--surface);
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+ }
+}
 .page{min-height:55vh;padding-block:clamp(34px,6vw,78px)}
 .page-head{margin-bottom:23px}
 .page-head h1,.merchant-profile h1,.product-detail h1,.auth-panel h1{font-family:var(--display);font-size:clamp(2.4rem,4.5vw,4.9rem)}
