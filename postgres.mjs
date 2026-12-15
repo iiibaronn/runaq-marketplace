@@ -22,8 +22,17 @@ function queries(client) {
 }
 
 export function openPostgres(connectionString) {
-  const url=new URL(connectionString);
-  if (!['postgres:','postgresql:'].includes(url.protocol)) throw new Error('Invalid DATABASE_URL protocol');
+  let url;
+  try {
+    url=new URL(connectionString);
+    if (!['postgres:','postgresql:'].includes(url.protocol)) throw new Error('Invalid PostgreSQL protocol');
+    decodeURIComponent(url.username);
+    decodeURIComponent(url.password);
+  } catch {
+    const error=new Error('Invalid DATABASE_URL');
+    error.code='RUNAQ_DB_URL';
+    throw error;
+  }
   const local=process.env.VERCEL!=='1' && ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
   for (const key of ['ssl','sslmode','sslcert','sslkey','sslrootcert','uselibpqcompat']) url.searchParams.delete(key);
   const pool=new Pool({

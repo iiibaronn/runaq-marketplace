@@ -316,13 +316,33 @@ async function api(req,res,path,defer) {
   fail(404,'الصفحة غير موجودة.');
 }
 
+function databaseFailureCode(error) {
+  const code=String(error.code ?? '');
+  const message=String(error.message ?? '');
+  if (code==='RUNAQ_DB_URL' || code==='ERR_INVALID_URL') return 'DB_URL';
+  if (code.startsWith('28') || /authentication failed|password.*failed|sasl.*password/i.test(message)) return 'DB_AUTH';
+  if (/tenant or user not found|tenant.*not found/i.test(message)) return 'DB_USER';
+  if (/CERT|SELF_SIGNED|TLS|SSL/.test(code) || /certificate|ssl handshake|tls/i.test(message)) return 'DB_TLS';
+  if (/^E(CONN|HOST|NET|TIMEDOUT|NODATA|NOTFOUND|AI_AGAIN)/.test(code) || /timeout|connection terminated/i.test(message)) return 'DB_NETWORK';
+  if (code==='42501') return 'DB_PERMISSION';
+  if (/^[2345F][A-Z0-9]{4}$/.test(code)) return 'DB_SETUP';
+  return 'DB_UNKNOWN';
+}
+
 export async function handleApi(req,res,defer=()=>{}) {
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Content-Type','application/json; charset=utf-8');
   res.setHeader('X-Content-Type-Options','nosniff');
   try {
     const path=new URL(req.url,'http://localhost').pathname;
-    await prepareDatabase();
+    try { await prepareDatabase(); }
+    catch (error) {
+      const diagnostic=databaseFailureCode(error);
+      console.error('RUNAQ database startup',diagnostic,error.code ?? error.name);
+      res.statusCode=503;
+      res.end(JSON.stringify({error:'تعذّر الاتصال بقاعدة بيانات رونق مؤقتًا.',diagnostic}));
+      return;
+    }
     const result=await api(req,res,path,defer);
     res.statusCode=path==='/api/reset/request'?202:200;
     res.end(JSON.stringify(result));
