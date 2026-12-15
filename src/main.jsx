@@ -3,12 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { TabBar } from 'glisse';
 import 'glisse/styles.css';
 import {
-  ArrowLeft, ArrowUpLeft, Camera, ChevronDown, ChevronRight, ChevronUp, CircleUserRound, Gem, Heart, House,
+  ArrowLeft, ArrowUpLeft, Camera, ChevronRight, CircleUserRound, Gem, Heart, House,
   LayoutGrid, Leaf, MapPin, MessageCircle, Search, Shirt, ShoppingBag, Sparkles, Store, UserRound, X,
 } from 'lucide-react';
 import { categories } from '../catalog.mjs';
 import { api, Brand, Busy, Empty, ErrorText, Footer, formatPrice, Notice, ProductCard, Reveal, useData } from './ui.jsx';
 import { Account, Auth, Dashboard, Reset } from './account.jsx';
+import { ProductOffers } from './offers.jsx';
 import './style.css';
 
 let routeTo;
@@ -124,65 +125,6 @@ function Hero() {
   </section>;
 }
 
-function ProductOffers({data}) {
-  const rail=useRef(null);
-  const [atStart,setAtStart]=useState(true);
-  const [atEnd,setAtEnd]=useState(true);
-  const available=data?.products ?? [];
-  const priority=new Map();
-  for (const product of available) {
-    if (!priority.has(product.category)) priority.set(product.category,product);
-  }
-  const picks=[...priority.values(),...available.filter(p=>priority.get(p.category)?.id!==p.id)].slice(0,8);
-
-  useEffect(()=>{
-    const list=rail.current;
-    if (!list?.firstElementChild) return;
-    const first=list.firstElementChild;
-    const last=list.lastElementChild;
-    const observer=new IntersectionObserver(entries=>{
-      for (const entry of entries) {
-        if (entry.target===first) setAtStart(entry.intersectionRatio>=.98);
-        if (entry.target===last) setAtEnd(entry.intersectionRatio>=.98);
-      }
-    },{root:list,threshold:.98});
-    observer.observe(first);
-    observer.observe(last);
-    return ()=>observer.disconnect();
-  },[data]);
-
-  function move(direction) {
-    const list=rail.current;
-    const item=list.firstElementChild;
-    const horizontal=list.scrollWidth>list.clientWidth+2;
-    const gap=parseFloat(getComputedStyle(list).gap);
-    const distance=(horizontal?item.offsetWidth:item.offsetHeight)+gap;
-    list.scrollBy({
-      left:horizontal?-distance*direction:0,
-      top:horizontal?0:distance*direction,
-      behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',
-    });
-  }
-
-  return <aside className="offers" aria-labelledby="offers-title">
-    <div className="offers-head">
-      <h2 id="offers-title">اختيارات رونق</h2>
-      {picks.length>1&&<div className="offers-controls">
-        <button type="button" className="circle" aria-label="المنتج السابق" aria-controls="runaq-offers" aria-disabled={atStart} onClick={()=>!atStart&&move(-1)}><ChevronUp size={16}/></button>
-        <button type="button" className="circle" aria-label="المنتج التالي" aria-controls="runaq-offers" aria-disabled={atEnd} onClick={()=>!atEnd&&move(1)}><ChevronDown size={16}/></button>
-      </div>}
-    </div>
-    {picks.length>0?<ul className="offers-scroll" ref={rail} id="runaq-offers">
-      {picks.map(p=><li key={p.id}><Link className="offer-card" to={'/product/'+p.id+'?store='+encodeURIComponent(p.store)}>
-        <div className="offer-image">
-          {p.image?<img src={p.image} alt="" loading="lazy" decoding="async"/>:<ShoppingBag size={28} strokeWidth={1.4}/>}
-        </div>
-        <span className="offer-info"><span>{p.name}</span><strong>{formatPrice(p.price)}</strong></span>
-        <ArrowUpLeft className="offer-arrow" size={16}/>
-      </Link></li>)}
-    </ul>:<Link to="/catalog" className="offers-empty text-link">تصفّح المنتجات <ArrowLeft size={16}/></Link>}
-  </aside>;
-}
 function CategoryList({selected}) {
   return <div className="category-list">
     {Object.entries(categories).map(([key,label])=>{
@@ -197,7 +139,7 @@ function Grid({products,shops}) {
 }
 function Home({data}) {
   return <>
-    <div className="wrap landing"><Hero/><ProductOffers data={data.data}/></div>
+    <div className="wrap landing"><Hero/><ProductOffers data={data.data} Link={Link}/></div>
     <section className="wrap section" aria-labelledby="browse-heading">
       <Reveal className="section-head"><h2 id="browse-heading">تسوّق حسب القسم</h2><Link to="/catalog" className="text-link">كل المنتجات <ArrowLeft size={16}/></Link></Reveal>
       <CategoryList/>
