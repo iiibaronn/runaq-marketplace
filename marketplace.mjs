@@ -7,8 +7,8 @@ let ready;
 function prepareDatabase() {
   if (!ready) {
     database=openDatabase();
-    ready=initialize(database).catch(error=>{
-      database.close();
+    ready=initialize(database).catch(async error=>{
+      try { await database.close(); } catch {}
       ready=undefined;
       throw error;
     });
@@ -39,12 +39,12 @@ function passwordValue(value) {
 const roleValue = value => value==='seller' || value==='buyer' ? value : fail(400,'نوع الحساب غير صالح.');
 async function publicAccount(account) {
   if (!account) return null;
-  const store=account.role==='seller' && await one('SELECT slug FROM stores WHERE owner=?',account.id);
+  const store=account.role==='seller' && await one('SELECT slug FROM @stores WHERE owner=?',account.id);
   return {role:account.role,display:account.display,slug:store?.slug};
 }
 function accountFrom(req) {
   const key = /(?:^|; *)runaq=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
-  return key && one('SELECT a.* FROM accounts a JOIN sessions s ON s.account=a.id WHERE s.key=? AND s.expires>?',sha(key),Date.now());
+  return key && one('SELECT a.* FROM @accounts a JOIN @sessions s ON s.account=a.id WHERE s.key=? AND s.expires>?',sha(key),Date.now());
 }
 function requireRole(account,role) {
   if (account?.role!==role) fail(401,'سجّل الدخول للمتابعة.');
@@ -55,22 +55,22 @@ async function startSession(res,account) {
   const token = randomBytes(32).toString('hex');
   const age = 60*60*24*14;
   const [,session]=await database.batch([
-    ['DELETE FROM sessions WHERE expires<=?',Date.now()],
-    ['INSERT INTO sessions SELECT ?,id,? FROM accounts WHERE id=? AND password=?',sha(token),Date.now()+age*1000,account.id,account.password],
+    ['DELETE FROM @sessions WHERE expires<=?',Date.now()],
+    ['INSERT INTO @sessions SELECT ?,id,? FROM @accounts WHERE id=? AND password=?',sha(token),Date.now()+age*1000,account.id,account.password],
   ]);
   if (!session.rowsAffected) fail(401,'أعد تسجيل الدخول.');
   res.setHeader('Set-Cookie',`runaq=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secureCookie}`);
 }
-const sellerStore = a => one('SELECT * FROM stores WHERE owner=?',requireRole(a,'seller').id);
+const sellerStore = a => one('SELECT * FROM @stores WHERE owner=?',requireRole(a,'seller').id);
 function storeView(store) {
   const display=store.display ?? demoStores.find(s=>s.slug===store.slug)?.display ?? store.name;
   const {slug,name,accent,story,logo,featured,delivery,theme} = store;
   return {slug,name,accent,story,logo,featured,theme,delivery:JSON.parse(delivery),display};
 }
 const productView = p => ({...p,sizes:JSON.parse(p.sizes),colors:JSON.parse(p.colors)});
-const storeProducts = async (slug,admin=false) => (await all('SELECT * FROM products WHERE store=?'+(admin?'':' AND hidden=0')+' ORDER BY id DESC',slug)).map(productView);
-const storesWithDisplay = 'SELECT s.*,a.display FROM stores s LEFT JOIN accounts a ON a.id=s.owner';
-const listOrders = (column,key) => all(`SELECT * FROM orders WHERE ${column}=? ORDER BY created DESC`,key);
+const storeProducts = async (slug,admin=false) => (await all('SELECT * FROM @products WHERE store=?'+(admin?'':' AND hidden=0')+' ORDER BY id DESC',slug)).map(productView);
+const storesWithDisplay = 'SELECT s.*,a.display FROM @stores s LEFT JOIN @accounts a ON a.id=s.owner';
+const listOrders = (column,key) => all(`SELECT * FROM @orders WHERE ${column}=? ORDER BY created DESC`,key);
 const has = (obj,key) => Object.hasOwn(obj,key);
 function photo(value) {
   if (!value) return '';
@@ -106,12 +106,12 @@ async function limit(key,count,ms) {
   const now=Date.now();
   if (now>=nextLimitCleanup) {
     nextLimitCleanup=now+600000;
-    await run('DELETE FROM rate_limits WHERE expires<=?',now);
+    await run('DELETE FROM @rate_limits WHERE expires<=?',now);
   }
-  const state=await one(`INSERT INTO rate_limits VALUES(?,1,?)
+  const state=await one(`INSERT INTO @rate_limits VALUES(?,1,?)
     ON CONFLICT(key) DO UPDATE SET
-      count=CASE WHEN expires<=? THEN 1 ELSE min(count+1,?) END,
-      expires=CASE WHEN expires<=? THEN excluded.expires ELSE expires END
+      count=CASE WHEN rate_limits.expires<=? THEN 1 WHEN rate_limits.count>=? THEN rate_limits.count ELSE rate_limits.count+1 END,
+      expires=CASE WHEN rate_limits.expires<=? THEN excluded.expires ELSE rate_limits.expires END
     RETURNING count`,sha(key),now+ms,now,count+1,now);
   if (state.count>count) fail(429,'محاولات كثيرة. حاول مرة أخرى لاحقًا.');
 }
@@ -145,17 +145,17 @@ async function reset(data,action,ip,defer) {
   const phone=phoneNumber(data.phone);
   await limit('reset-ip:'+action+':'+ip,action==='request'?18:45,600000);
   await limit('reset-phone:'+action+':'+role+':'+phone,action==='request'?5:12,3600000);
-  const a=await one('SELECT id FROM accounts WHERE role=? AND phone=?',role,phone);
+  const a=await one('SELECT id FROM @accounts WHERE role=? AND phone=?',role,phone);
   const now=Date.now();
   if (action==='request') {
     if (a) {
       const code=String(randomInt(0,1000000)).padStart(6,'0');
       const key=digest(a.id,code);
-      const saved=await run(`INSERT INTO resets VALUES(?,?,?,0,?)
+      const saved=await run(`INSERT INTO @resets VALUES(?,?,?,0,?)
         ON CONFLICT(account) DO UPDATE SET digest=excluded.digest,expires=excluded.expires,attempts=0,last=excluded.last
         WHERE resets.last<=?`,a.id,key,now+600000,now,now-60000);
       if (saved.changes) defer(sendReset(phone,code).then(async sent=>{
-        if (!sent) await run('UPDATE resets SET expires=0 WHERE account=? AND digest=?',a.id,key);
+        if (!sent) await run('UPDATE @resets SET expires=0 WHERE account=? AND digest=?',a.id,key);
       }).catch(()=>console.error('RUNAQ reset delivery update failed')));
     }
     return {accepted:true};
@@ -164,15 +164,15 @@ async function reset(data,action,ip,defer) {
   const code=digits(data.code);
   const invalidCode=()=>fail(400,'الرمز غير صالح أو انتهت صلاحيته.');
   if (!/^\d{6}$/.test(code) || !a) invalidCode();
-  const attempt=await one(`UPDATE resets SET attempts=attempts+1
+  const attempt=await one(`UPDATE @resets SET attempts=attempts+1
     WHERE account=? AND expires>? AND attempts<5 RETURNING digest`,a.id,now);
   if (!attempt || !equal(digest(a.id,code),attempt.digest)) invalidCode();
-  const matching='EXISTS (SELECT 1 FROM resets WHERE account=? AND digest=? AND expires>?)';
+  const matching='EXISTS (SELECT 1 FROM @resets WHERE account=? AND digest=? AND expires>?)';
   const args=[a.id,attempt.digest,Date.now()];
   const results=await database.batch([
-    ['UPDATE accounts SET password=? WHERE id=? AND '+matching,hashPassword(password),a.id,...args],
-    ['DELETE FROM sessions WHERE account=? AND '+matching,a.id,...args],
-    ['DELETE FROM resets WHERE account=? AND digest=? AND expires>?',...args],
+    ['UPDATE @accounts SET password=? WHERE id=? AND '+matching,hashPassword(password),a.id,...args],
+    ['DELETE FROM @sessions WHERE account=? AND '+matching,a.id,...args],
+    ['DELETE FROM @resets WHERE account=? AND digest=? AND expires>?',...args],
   ]);
   if (!results[0].rowsAffected) invalidCode();
   return {ok:true};
@@ -188,20 +188,20 @@ async function api(req,res,path,defer) {
   if (req.method==='GET') {
     if (path==='/api/session') return {account:await publicAccount(account)};
     if (path==='/api/catalog') {
-      const shops=(await all(storesWithDisplay+' WHERE s.slug IN(SELECT store FROM products WHERE hidden=0 AND published=1)')).map(storeView);
-      const products=(await all(`SELECT p.* FROM products p JOIN stores s ON p.store=s.slug WHERE p.published=1 AND p.hidden=0
-        ORDER BY s.featured DESC,(SELECT COUNT(*) FROM orders o WHERE o.product=p.id AND o.status IN (1,2,3)) DESC,p.id DESC`)).map(productView);
+      const shops=(await all(storesWithDisplay+' WHERE s.slug IN(SELECT store FROM @products WHERE hidden=0 AND published=1)')).map(storeView);
+      const products=(await all(`SELECT p.* FROM @products p JOIN @stores s ON p.store=s.slug WHERE p.published=1 AND p.hidden=0
+        ORDER BY s.featured DESC,(SELECT COUNT(*) FROM @orders o WHERE o.product=p.id AND o.status IN (1,2,3)) DESC,p.id DESC`)).map(productView);
       return {shops,products};
     }
     const member=/^\/api\/merchant\/([a-z0-9-]+)$/.exec(path);
     if (member) {
       const store=await one(storesWithDisplay+' WHERE s.slug=?',member[1]);
       if (!store) fail(404,'حساب التاجر غير موجود.');
-      return {store:storeView(store),products:await storeProducts(store.slug),following:account?.role==='buyer' && Boolean(await one('SELECT 1 FROM follows WHERE buyer=? AND merchant=?',account.id,store.slug))};
+      return {store:storeView(store),products:await storeProducts(store.slug),following:account?.role==='buyer' && Boolean(await one('SELECT 1 FROM @follows WHERE buyer=? AND merchant=?',account.id,store.slug))};
     }
     if (path==='/api/buyer') {
       const buyer=requireRole(account,'buyer');
-      return {orders:await listOrders('buyer',buyer.id),follows:(await all(storesWithDisplay+' JOIN follows f ON f.merchant=s.slug WHERE f.buyer=?',buyer.id)).map(storeView)};
+      return {orders:await listOrders('buyer',buyer.id),follows:(await all(storesWithDisplay+' JOIN @follows f ON f.merchant=s.slug WHERE f.buyer=?',buyer.id)).map(storeView)};
     }
     if (path==='/api/seller') {
       const store=await sellerStore(account);
@@ -216,25 +216,25 @@ async function api(req,res,path,defer) {
     const role=roleValue(data.role);
     const phone=phoneNumber(data.phone);
     const password=passwordValue(data.password);
-    let user=await one('SELECT * FROM accounts WHERE role=? AND phone=?',role,phone);
+    let user=await one('SELECT * FROM @accounts WHERE role=? AND phone=?',role,phone);
     if (path==='/api/signup') {
       const display=clean(data.display,65);
       const shop=clean(data.shop,65);
       if (!display || (role==='seller' && !shop)) fail(400,'أكمل الاسم وبيانات الحساب المطلوبة.');
       if (user) fail(409,'يوجد حساب بهذا الرقم. جرّب تسجيل الدخول.');
       const encoded=hashPassword(password);
-      const statements=[['INSERT INTO accounts VALUES(NULL,?,?,?,?)',role,phone,display,encoded]];
+      const statements=[['INSERT INTO @accounts(role,phone,display,password) VALUES(?,?,?,?)',role,phone,display,encoded]];
       if (role==='seller') statements.push([
-        `INSERT INTO stores(slug,owner,name,accent,story,logo,delivery,featured)
-          SELECT ?,id,?,'#295947','','','{}',0 FROM accounts WHERE role=? AND phone=?`,
+        `INSERT INTO @stores(slug,owner,name,accent,story,logo,delivery,featured)
+          SELECT ?,id,?,'#295947','','','{}',0 FROM @accounts WHERE role=? AND phone=?`,
         'shop-'+randomBytes(5).toString('hex'),shop,role,phone,
       ]);
       try { await database.batch(statements); }
       catch (error) {
-        if (await one('SELECT 1 FROM accounts WHERE role=? AND phone=?',role,phone)) fail(409,'يوجد حساب بهذا الرقم. جرّب تسجيل الدخول.');
+        if (await one('SELECT 1 FROM @accounts WHERE role=? AND phone=?',role,phone)) fail(409,'يوجد حساب بهذا الرقم. جرّب تسجيل الدخول.');
         throw error;
       }
-      user=await one('SELECT * FROM accounts WHERE role=? AND phone=?',role,phone);
+      user=await one('SELECT * FROM @accounts WHERE role=? AND phone=?',role,phone);
     } else {
       const expected=user?.password ?? dummyHash;
       if (!equal(hashPassword(password,expected.split(':')[0]),expected) || !user) fail(401,'رقم الهاتف أو كلمة المرور غير صحيحين.');
@@ -244,7 +244,7 @@ async function api(req,res,path,defer) {
   }
   if (path==='/api/logout') {
     const key=/(?:^|; *)runaq=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
-    if (key) await run('DELETE FROM sessions WHERE key=?',sha(key));
+    if (key) await run('DELETE FROM @sessions WHERE key=?',sha(key));
     res.setHeader('Set-Cookie','runaq=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0'+secureCookie);
     return {ok:true};
   }
@@ -252,19 +252,19 @@ async function api(req,res,path,defer) {
   if (path==='/api/follow') {
     const buyer=requireRole(account,'buyer');
     const slug=clean(data.slug);
-    if (!await one('SELECT slug FROM stores WHERE slug=?',slug)) fail(404,'حساب التاجر غير موجود.');
-    if (data.follow) await run('INSERT OR IGNORE INTO follows VALUES(?,?)',buyer.id,slug);
-    else await run('DELETE FROM follows WHERE buyer=? AND merchant=?',buyer.id,slug);
+    if (!await one('SELECT slug FROM @stores WHERE slug=?',slug)) fail(404,'حساب التاجر غير موجود.');
+    if (data.follow) await run('INSERT INTO @follows VALUES(?,?) ON CONFLICT(buyer,merchant) DO NOTHING',buyer.id,slug);
+    else await run('DELETE FROM @follows WHERE buyer=? AND merchant=?',buyer.id,slug);
     return {following:Boolean(data.follow)};
   }
   if (path==='/api/order') {
     await limit('order:'+ip,30,600000);
     const productId=Number(data.product);
     if (!Number.isSafeInteger(productId) || productId<1 || !/^[a-f0-9-]{36}$/i.test(data.checkout ?? '')) fail(400,'معرّف الطلب غير صالح.');
-    const p=await one('SELECT * FROM products WHERE id=? AND hidden=0',productId);
+    const p=await one('SELECT * FROM @products WHERE id=? AND hidden=0',productId);
     if (!p) fail(404,'المنتج غير متاح.');
-    const store=await one('SELECT * FROM stores WHERE slug=?',p.store);
-    const owner=store.owner && await one('SELECT phone FROM accounts WHERE id=?',store.owner);
+    const store=await one('SELECT * FROM @stores WHERE slug=?',p.store);
+    const owner=store.owner && await one('SELECT phone FROM @accounts WHERE id=?',store.owner);
     const shipping=JSON.parse(store.delivery);
     const name=clean(data.name,65);
     const city=clean(data.city,45);
@@ -275,7 +275,7 @@ async function api(req,res,path,defer) {
     if (!owner) fail(409,'هذا المنتج للعرض التجريبي.');
     const buyer=account?.role==='buyer'?account.id:null;
     const checkout=sha(JSON.stringify([data.checkout,buyer,p.id,name,city,size,color]));
-    const {id,price,delivery}=await one(`INSERT INTO orders(id,store,product,buyer,item,name,city,size,color,price,delivery,status,created,checkout)
+    const {id,price,delivery}=await one(`INSERT INTO @orders(id,store,product,buyer,item,name,city,size,color,price,delivery,status,created,checkout)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?)
       ON CONFLICT(checkout) DO UPDATE SET checkout=excluded.checkout RETURNING id,price,delivery`,
     randomBytes(6).toString('hex').toUpperCase(),p.store,p.id,buyer,p.name,name,city,size,color,p.price,shipping[city],Date.now(),checkout);
@@ -289,7 +289,7 @@ async function api(req,res,path,defer) {
     const theme=['natural','editorial','minimal'].includes(data.theme)?data.theme:store.theme;
     const shipping={};
     for (const city of cities) if (data.delivery?.[city]!=='' && data.delivery?.[city]!=null) shipping[city]=money(data.delivery[city],10000);
-    await run('UPDATE stores SET name=?,accent=?,story=?,logo=?,delivery=?,theme=? WHERE slug=?',name,data.accent,clean(data.story,500),photo(data.logo),JSON.stringify(shipping),theme,store.slug);
+    await run('UPDATE @stores SET name=?,accent=?,story=?,logo=?,delivery=?,theme=? WHERE slug=?',name,data.accent,clean(data.story,500),photo(data.logo),JSON.stringify(shipping),theme,store.slug);
     return {ok:true};
   }
   if (path==='/api/seller/product') {
@@ -298,18 +298,18 @@ async function api(req,res,path,defer) {
     if (!name || !has(categories,data.category)) fail(400,'أكمل اسم المنتج والصنف.');
     const values=[name,data.category,money(data.price),photo(data.image),JSON.stringify(variants(data.sizes)),JSON.stringify(variants(data.colors)),clean(data.description,650),Number(Boolean(data.hidden)),Number(Boolean(data.published))];
     if (data.id) {
-      if (!(await run('UPDATE products SET name=?,category=?,price=?,image=?,sizes=?,colors=?,description=?,hidden=?,published=? WHERE id=? AND store=?',...values,Number(data.id),store.slug)).changes) fail(404,'المنتج غير موجود.');
-    } else await run('INSERT INTO products VALUES(NULL,?,?,?,?,?,?,?,?,?,?)',store.slug,...values);
+      if (!(await run('UPDATE @products SET name=?,category=?,price=?,image=?,sizes=?,colors=?,description=?,hidden=?,published=? WHERE id=? AND store=?',...values,Number(data.id),store.slug)).changes) fail(404,'المنتج غير موجود.');
+    } else await run('INSERT INTO @products(store,name,category,price,image,sizes,colors,description,hidden,published) VALUES(?,?,?,?,?,?,?,?,?,?)',store.slug,...values);
     return {ok:true};
   }
   if (path==='/api/seller/order') {
     const store=await sellerStore(account);
-    const order=await one('SELECT status FROM orders WHERE id=? AND store=?',clean(data.id),store.slug);
+    const order=await one('SELECT status FROM @orders WHERE id=? AND store=?',clean(data.id),store.slug);
     if (!order) fail(404,'الطلب غير موجود.');
     const next=Number(data.status);
     const allowed=[[1,4],[2,4],[3,4],[4],[]];
     if (!allowed[order.status].includes(next)) fail(409,'أكد الطلب قبل تسليمه للمندوب.');
-    const changed=await run('UPDATE orders SET status=? WHERE id=? AND store=? AND status=?',next,data.id,store.slug,order.status);
+    const changed=await run('UPDATE @orders SET status=? WHERE id=? AND store=? AND status=?',next,data.id,store.slug,order.status);
     if (!changed.changes) fail(409,'تغيّرت حالة الطلب. حدّث القائمة وحاول مرة أخرى.');
     return {ok:true};
   }

@@ -7,11 +7,11 @@ if (!slug || !['activate', 'deactivate'].includes(action)) {
 }
 const db = openDatabase();
 try {
-  const updated = await db.run('UPDATE stores SET featured=? WHERE slug=? AND owner IS NOT NULL',Number(action === 'activate'),slug);
+  const updated = await db.run('UPDATE @stores SET featured=? WHERE slug=? AND owner IS NOT NULL',Number(action === 'activate'),slug);
   if (!updated.changes) {
     console.error('Merchant store not found.');
     process.exitCode=1;
   } else console.log('Subscription updated for '+slug);
 } finally {
-  db.close();
+  await db.close();
 }
