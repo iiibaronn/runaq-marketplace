@@ -110,7 +110,7 @@ function SignOut({account,setAccount,go}) {
 function OrderRows({orders,children}) {
   return orders.length?<div className="orders">{orders.map(o=><article key={o.id} className="order panel">
     <div><span className="subtle"><bdi>#{o.id}</bdi> · {new Date(o.created).toLocaleDateString('ar-LY')}</span><h3>{o.item}</h3><p>{o.name} · {o.city}{o.size?' · '+o.size:''}{o.color?' · '+o.color:''}</p></div>
-    <div><span className="status">{statuses[o.status]}</span><p>{formatPrice(o.price+o.delivery)}</p></div>
+    <div><span className="status">{statuses[o.status]}</span><p>{o.delivery_pending?'سعر القطعة '+formatPrice(o.price):formatPrice(o.price+o.delivery)}</p>{o.delivery_pending&&<small>التوصيل بالتنسيق مع التاجر</small>}</div>
     {children?.(o)}
   </article>)}</div>:<Empty>لا توجد طلبات هنا حاليًا.</Empty>;
 }
@@ -126,7 +126,7 @@ export function Account(props) {
     {account.role==='seller'?<Link to="/dashboard" className="button">لوحة التاجر <ArrowLeft size={16}/></Link>:<>
       <div className="segmented account-tabs">{[['orders','مشترياتي'],['invoices','فواتيري'],['follows','التجّار الذين أتابعهم']].map(([key,label])=><button key={key} className={key===tab?'selected':''} onClick={()=>{setTab(key);setInvoice(null);buyer.reload();}}>{label}</button>)}</div>
       {!buyer.data?<Busy error={buyer.error}/>:tab==='follows'?(buyer.data.follows.length?<div className="account-follows">{buyer.data.follows.map(s=><Link className="panel" key={s.slug} to={'/merchant/'+s.slug}><span className="follow-logo">{s.logo?<img src={s.logo} alt=""/>:<UserRound size={22}/>}</span><span><strong>{s.name}</strong><br/>{s.display}</span><ArrowLeft size={16}/></Link>)}</div>:<Empty>الحسابات التي تتابعها ستظهر هنا.</Empty>):tab==='invoices'&&invoice?<section className="panel invoice">
-        <h2>فاتورة الطلب</h2><p><bdi>#{invoice.id}</bdi></p><p>{invoice.item} — {formatPrice(invoice.price)}</p><p>التوصيل — {formatPrice(invoice.delivery)}</p><p><strong>الإجمالي {formatPrice(invoice.price+invoice.delivery)}</strong></p>
+        <h2>فاتورة الطلب</h2><p><bdi>#{invoice.id}</bdi></p><p>{invoice.item} — {formatPrice(invoice.price)}</p><p>التوصيل — {invoice.delivery_pending?'بالتنسيق مع التاجر':formatPrice(invoice.delivery)}</p>{!invoice.delivery_pending&&<p><strong>الإجمالي {formatPrice(invoice.price+invoice.delivery)}</strong></p>}
         <div className="inline no-print"><button className="button" onClick={()=>print()}>طباعة الفاتورة</button><button className="button secondary" onClick={()=>setInvoice(null)}>كل الفواتير</button></div>
       </section>:<OrderRows orders={tab==='invoices'?buyer.data.orders.filter(o=>o.status===3):buyer.data.orders}>{tab==='invoices'?o=><button className="button secondary" onClick={()=>setInvoice(o)}><FileText size={16}/>عرض الفاتورة</button>:null}</OrderRows>}
     </>}
@@ -296,7 +296,7 @@ function ShopForm({store,reload}) {
     <h2>استقبال الطلبات</h2>
     <PhoneField name="whatsapp" label="رقم واتساب لاستقبال الطلبات" value={whatsapp} onChange={setWhatsapp} required={false}/>
     <p className="subtle">تُفتح رسائل الطلبات الجاهزة على هذا الرقم. إذا تركته فارغًا، تُفتح على رقم تسجيل التاجر.</p>
-    <h2>أسعار التوصيل</h2><p className="subtle">اترك الحقل فارغًا للمدن التي لا توصل إليها. اكتب 0 للتوصيل المجاني.</p>
+    <h2>أسعار التوصيل</h2><p className="subtle">اكتب 0 للتوصيل المجاني. إذا تركت كل المدن فارغة، يتفق الزبون معك على التوصيل عبر واتساب.</p>
     <div className="city-list">{cities.map(city=><label className="field" key={city}>{city}<input type="number" step=".001" min="0" max="10000" name={'city-'+city} defaultValue={store.delivery[city]!==undefined?store.delivery[city]/1000:''}/></label>)}</div>
     <ErrorText>{error}</ErrorText>{notice&&<Notice>{notice}</Notice>}<button disabled={pending||uploading} className="button">احفظ الإعدادات</button>
   </form>;

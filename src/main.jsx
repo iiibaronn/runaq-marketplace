@@ -6,7 +6,7 @@ import {
   ArrowLeft, ArrowUpLeft, Camera, ChevronRight, CircleUserRound, Gem, Heart, House,
   LayoutGrid, Leaf, MapPin, MessageCircle, Search, Shirt, ShoppingBag, Sparkles, Store, UserRound, X,
 } from 'lucide-react';
-import { categories } from '../catalog.mjs';
+import { categories, cities } from '../catalog.mjs';
 import { api, Brand, Busy, Empty, ErrorText, Footer, formatPrice, Notice, ProductCard, Reveal, useData } from './ui.jsx';
 import { Account, Auth, Dashboard, Reset } from './account.jsx';
 import { ProductOffers } from './offers.jsx';
@@ -210,6 +210,8 @@ function Product({id,storeSlug,data,account,current}) {
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   if (!product || !store) return <div className="wrap page"><Busy error={merchant.error||data.error||(merchant.data||data.data&&!common&&!storeSlug?'المنتج غير متاح.':null)}/></div>;
+  const configuredCities=Object.keys(store.delivery);
+  const deliveryPending=configuredCities.length===0;
   const ship=store.delivery[selection.city];
   const isDemo=['bayt','miraa','athar','sawt'].includes(store.slug);
   const photos=product.gallery ?? [];
@@ -256,11 +258,14 @@ function Product({id,storeSlug,data,account,current}) {
             </label>)}</div>
           </fieldset>}
           <label className="field">اسمك<input name="name" autoComplete="name" required value={selection.name} onChange={update}/></label>
-          <label className="field">المدينة<select name="city" value={selection.city} onChange={update} required><option value="">اختر المدينة</option>{Object.keys(store.delivery).map(city=><option key={city}>{city}</option>)}</select></label>
-          {ship!==undefined&&<div className="total"><span>التوصيل {formatPrice(ship)}</span><strong>الإجمالي {formatPrice(product.price+ship)}</strong></div>}
+          {deliveryPending?<label className="field">المدينة
+            <input name="city" value={selection.city} onChange={update} autoComplete="address-level2" list="order-cities" maxLength={45} placeholder="اكتب اسم مدينتك" required/>
+            <datalist id="order-cities">{cities.map(city=><option key={city} value={city}/>)}</datalist>
+          </label>:<label className="field">المدينة<select name="city" value={selection.city} onChange={update} required><option value="">اختر المدينة</option>{configuredCities.map(city=><option key={city}>{city}</option>)}</select></label>}
+          {deliveryPending?<div className="total"><span>التوصيل بالتنسيق مع التاجر</span><strong>سعر القطعة {formatPrice(product.price)}</strong></div>:ship!==undefined&&<div className="total"><span>التوصيل {formatPrice(ship)}</span><strong>الإجمالي {formatPrice(product.price+ship)}</strong></div>}
           <ErrorText>{error}</ErrorText>
-          <button className="button" disabled={busy||isDemo||!Object.keys(store.delivery).length}><MessageCircle size={19}/>{busy?'جارٍ تجهيز الطلب…':'اطلب عبر واتساب'}</button>
-          {isDemo?<small>هذا المنتج من كتالوج العرض التجريبي.</small>:!Object.keys(store.delivery).length?<small>التاجر لم يفعّل التوصيل بعد.</small>:account?.role!=='buyer'&&<Link className="text-link" to={'/auth?next='+encodeURIComponent(current)}>سجّل الدخول لحفظ طلباتك وفواتيرك</Link>}
+          <button className="button" disabled={busy||isDemo}><MessageCircle size={19}/>{busy?'جارٍ تجهيز الطلب…':'اطلب عبر واتساب'}</button>
+          {isDemo?<small>هذا المنتج من كتالوج العرض التجريبي.</small>:account?.role!=='buyer'&&<Link className="text-link" to={'/auth?next='+encodeURIComponent(current)}>سجّل الدخول لحفظ طلباتك وفواتيرك</Link>}
         </form>}
       </section>
     </div>

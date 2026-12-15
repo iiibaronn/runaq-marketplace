@@ -313,16 +313,18 @@ async function api(req,res,path,defer) {
     const shipping=JSON.parse(store.delivery);
     const name=clean(data.name,65);
     const city=clean(data.city,45);
+    const deliveryPending=Object.keys(shipping).length===0;
+    const cityAllowed=deliveryPending?Boolean(city):has(shipping,city);
     const size=clean(data.size,180);
     const color=clean(data.color,180);
     const v=productView(p);
-    if (!name || !has(shipping,city) || (v.sizes.length && !v.sizes.includes(size)) || (v.colors.length && !v.colors.includes(color))) fail(400,'أكمل الاسم والمدينة وخيارات المنتج.');
+    if (!name || !cityAllowed || (v.sizes.length && !v.sizes.includes(size)) || (v.colors.length && !v.colors.includes(color))) fail(400,'أكمل الاسم والمدينة وخيارات المنتج.');
     const buyer=account?.role==='buyer'?account.id:null;
     const checkout=sha(JSON.stringify([data.checkout,buyer,p.id,name,city,size,color]));
-    const {id,item,price,delivery}=await one(`INSERT INTO @orders(id,store,product,buyer,item,name,city,size,color,price,delivery,status,created,checkout)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?)
-      ON CONFLICT(checkout) DO UPDATE SET checkout=excluded.checkout RETURNING id,item,price,delivery`,
-    randomBytes(6).toString('hex').toUpperCase(),p.store,p.id,buyer,p.name,name,city,size,color,p.price,shipping[city],Date.now(),checkout);
+    const {id,item,price,delivery,delivery_pending}=await one(`INSERT INTO @orders(id,store,product,buyer,item,name,city,size,color,price,delivery,status,created,checkout,delivery_pending)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?,?)
+      ON CONFLICT(checkout) DO UPDATE SET checkout=excluded.checkout RETURNING id,item,price,delivery,delivery_pending`,
+    randomBytes(6).toString('hex').toUpperCase(),p.store,p.id,buyer,p.name,name,city,size,color,p.price,deliveryPending?0:shipping[city],Date.now(),checkout,Number(deliveryPending));
     const message=[
       `مرحبًا، أودّ طلب هذه القطعة من ${store.name} عبر رونق.`,
       '',
@@ -336,8 +338,10 @@ async function api(req,res,path,defer) {
       `اسم الزبون: ${name}`,
       `المدينة: ${city}`,
       `سعر القطعة: ${price/1000} د.ل`,
-      `التوصيل: ${delivery/1000} د.ل`,
-      `الإجمالي: ${(price+delivery)/1000} د.ل`,
+      ...(delivery_pending?['التوصيل: بالتنسيق مع التاجر. السعر أعلاه للقطعة فقط.']:[
+        `التوصيل: ${delivery/1000} د.ل`,
+        `الإجمالي: ${(price+delivery)/1000} د.ل`,
+      ]),
     ].join('\n');
     return {id,url:'https://wa.me/'+recipient+'?text='+encodeURIComponent(message)};
   }
