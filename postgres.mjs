@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { supabaseCA } from './supabase-ca.mjs';
 
 const { Pool, types } = pg;
 const qualify = sql => sql.replace(/@([a-z_]+)/g,'runaq.$1');
@@ -35,9 +36,11 @@ export function openPostgres(connectionString) {
   }
   const local=process.env.VERCEL!=='1' && ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
   for (const key of ['ssl','sslmode','sslcert','sslkey','sslrootcert','uselibpqcompat']) url.searchParams.delete(key);
+  const supabaseHost=/^[a-z0-9-]+\.pooler\.supabase\.com$|^db\.[a-z0-9]+\.supabase\.co$/i.test(url.hostname);
+  const tls=supabaseHost?{ca:supabaseCA,rejectUnauthorized:true}:{rejectUnauthorized:true};
   const pool=new Pool({
     connectionString:url.href,
-    ssl:local?false:{rejectUnauthorized:true},
+    ssl:local?false:tls,
     max:2,
     connectionTimeoutMillis:6000,
     idleTimeoutMillis:10000,
