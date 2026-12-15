@@ -26,19 +26,21 @@ export function useData(path) {
   },[path,revision]);
   return {...(state.path===path?state:{}),reload};
 }
+let revealObserver;
 export function Reveal({as:Tag='div',className='',children,style,...rest}) {
   const node=useRef(null);
   useEffect(()=>{
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const el=node.current;
-    const observer=new IntersectionObserver(([entry])=>{
-      if (entry.isIntersecting) {
-        el.animate([{opacity:0,transform:'translateY(20px)'},{opacity:1,transform:'translateY(0)'}],{duration:460,easing:'cubic-bezier(.16,1,.3,1)'});
-        observer.disconnect();
+    revealObserver ??= new IntersectionObserver(entries=>{
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add('entered-view');
+        revealObserver.unobserve(entry.target);
       }
-    },{threshold:.12});
-    observer.observe(el);
-    return ()=>observer.disconnect();
+    },{threshold:.08});
+    revealObserver.observe(el);
+    return ()=>revealObserver.unobserve(el);
   },[]);
   return <Tag ref={node} className={className} style={style} {...rest}>{children}</Tag>;
 }

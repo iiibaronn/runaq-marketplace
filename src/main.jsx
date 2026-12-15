@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { TabBar } from 'glisse';
 import 'glisse/styles.css';
 import {
-  ArrowLeft, ArrowUpLeft, Camera, ChevronRight, CircleUserRound, Gem, Heart, House,
+  ArrowLeft, ArrowUpLeft, Camera, ChevronDown, ChevronRight, ChevronUp, CircleUserRound, Gem, Heart, House,
   LayoutGrid, Leaf, MapPin, MessageCircle, Search, Shirt, ShoppingBag, Sparkles, Store, UserRound, X,
 } from 'lucide-react';
 import { categories } from '../catalog.mjs';
@@ -83,47 +83,103 @@ function App() {
 }
 
 function Hero() {
-  const hero=useRef(null);
   const video=useRef(null);
   useEffect(()=>{
-    const area=hero.current;
     const media=video.current;
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-    let frame=0;
-    let inView=true;
-    const update=()=>{
-      frame=0;
-      if (reduced.matches) {area.style.setProperty('--scroll-offset','0px');return;}
-      const y=area.getBoundingClientRect().top;
-      area.style.setProperty('--scroll-offset',Math.max(0,Math.min(-y*.18,95))+'px');
-    };
-    const scroll=()=>{if (!frame) frame=requestAnimationFrame(update);};
+    let visible=false;
     const playback=()=>{
-      if (reduced.matches || !inView || document.hidden) media.pause();
-      else media.play().catch(()=>{});
-      scroll();
+      if (visible && !reduced.matches && !document.hidden) media.play().catch(()=>{});
+      else media.pause();
     };
-    const observer=new IntersectionObserver(([entry])=>{inView=entry.isIntersecting;playback();});
-    observer.observe(area);
-    addEventListener('scroll',scroll,{passive:true});
+    const observer=new IntersectionObserver(([entry])=>{
+      visible=entry.isIntersecting;
+      playback();
+    },{threshold:.05});
+    observer.observe(media);
     reduced.addEventListener('change',playback);
     document.addEventListener('visibilitychange',playback);
-    playback();
     return ()=>{
       observer.disconnect();
-      removeEventListener('scroll',scroll);
       reduced.removeEventListener('change',playback);
       document.removeEventListener('visibilitychange',playback);
-      cancelAnimationFrame(frame);
+      media.pause();
     };
   },[]);
-  return <section className="hero" ref={hero} aria-label="أهلاً بك في رونق">
-    <div className="campaign-media"><video ref={video} muted loop playsInline preload="metadata" poster="/media/campaign.webp" aria-hidden="true"><source src="/media/campaign.mp4" type="video/mp4"/></video></div>
-    <div className="hero-stripe"><div>
-      <h1>جمعنالك كل شيء<br/>في مكان واحد.</h1>
-      <p>تسوّق من بيتك من متاجر ليبية، وكل شيء يوصلك لعندك.</p>
-    </div><Link to="/catalog" className="button">تسوّق الآن <ArrowLeft size={20}/></Link></div>
+  return <section className="hero" aria-labelledby="welcome-heading">
+    <div className="campaign-media">
+      <img src="/media/runaq-welcome.webp" alt="رونق RUNAQ" width="1200" height="900" fetchPriority="high"/>
+      <video ref={video} muted loop playsInline preload="none" poster="/media/runaq-welcome.webp" aria-hidden="true">
+        <source src="/media/runaq-welcome.mp4" type="video/mp4"/>
+      </video>
+    </div>
+    <div className="hero-stripe">
+      <div><h1 id="welcome-heading">جمعنالك كل شيء<br/>في مكان واحد.</h1>
+        <p>تسوّق من بيتك من متاجر ليبية، وكل شيء يوصلك لعندك.</p>
+      </div>
+      <Link to="/catalog" className="button">تسوّق الآن <ArrowLeft size={19}/></Link>
+    </div>
   </section>;
+}
+
+function ProductOffers({data}) {
+  const rail=useRef(null);
+  const [atStart,setAtStart]=useState(true);
+  const [atEnd,setAtEnd]=useState(true);
+  const available=data?.products ?? [];
+  const priority=new Map();
+  for (const product of available) {
+    if (!priority.has(product.category)) priority.set(product.category,product);
+  }
+  const picks=[...priority.values(),...available.filter(p=>priority.get(p.category)?.id!==p.id)].slice(0,8);
+
+  useEffect(()=>{
+    const list=rail.current;
+    if (!list?.firstElementChild) return;
+    const first=list.firstElementChild;
+    const last=list.lastElementChild;
+    const observer=new IntersectionObserver(entries=>{
+      for (const entry of entries) {
+        if (entry.target===first) setAtStart(entry.intersectionRatio>=.98);
+        if (entry.target===last) setAtEnd(entry.intersectionRatio>=.98);
+      }
+    },{root:list,threshold:.98});
+    observer.observe(first);
+    observer.observe(last);
+    return ()=>observer.disconnect();
+  },[data]);
+
+  function move(direction) {
+    const list=rail.current;
+    const item=list.firstElementChild;
+    const horizontal=list.scrollWidth>list.clientWidth+2;
+    const gap=parseFloat(getComputedStyle(list).gap);
+    const distance=(horizontal?item.offsetWidth:item.offsetHeight)+gap;
+    list.scrollBy({
+      left:horizontal?-distance*direction:0,
+      top:horizontal?0:distance*direction,
+      behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',
+    });
+  }
+
+  return <aside className="offers" aria-labelledby="offers-title">
+    <div className="offers-head">
+      <h2 id="offers-title">اختيارات رونق</h2>
+      {picks.length>1&&<div className="offers-controls">
+        <button type="button" className="circle" aria-label="المنتج السابق" aria-controls="runaq-offers" aria-disabled={atStart} onClick={()=>!atStart&&move(-1)}><ChevronUp size={16}/></button>
+        <button type="button" className="circle" aria-label="المنتج التالي" aria-controls="runaq-offers" aria-disabled={atEnd} onClick={()=>!atEnd&&move(1)}><ChevronDown size={16}/></button>
+      </div>}
+    </div>
+    {picks.length>0?<ul className="offers-scroll" ref={rail} id="runaq-offers">
+      {picks.map(p=><li key={p.id}><Link className="offer-card" to={'/product/'+p.id+'?store='+encodeURIComponent(p.store)}>
+        <div className="offer-image">
+          {p.image?<img src={p.image} alt="" loading="lazy" decoding="async"/>:<ShoppingBag size={28} strokeWidth={1.4}/>}
+        </div>
+        <span className="offer-info"><span>{p.name}</span><strong>{formatPrice(p.price)}</strong></span>
+        <ArrowUpLeft className="offer-arrow" size={16}/>
+      </Link></li>)}
+    </ul>:<Link to="/catalog" className="offers-empty text-link">تصفّح المنتجات <ArrowLeft size={16}/></Link>}
+  </aside>;
 }
 function CategoryList({selected}) {
   return <div className="category-list">
@@ -139,7 +195,7 @@ function Grid({products,shops}) {
 }
 function Home({data}) {
   return <>
-    <div className="wrap landing"><Hero/></div>
+    <div className="wrap landing"><Hero/><ProductOffers data={data.data}/></div>
     <section className="wrap section" aria-labelledby="browse-heading">
       <Reveal className="section-head"><h2 id="browse-heading">تسوّق حسب القسم</h2><Link to="/catalog" className="text-link">كل المنتجات <ArrowLeft size={16}/></Link></Reveal>
       <CategoryList/>
@@ -238,7 +294,7 @@ function Product({id,storeSlug,data,account,current}) {
 function About() {
   return <div className="wrap page about">
     <div className="page-head"><h1>قصّة رونق</h1><p>جمعنالك كل شيء في مكان واحد.</p></div>
-    <div className="about-layout"><img src="/media/campaign.webp" alt="رونق RUNAQ"/><section className="panel"><h2>من نحن</h2><p>بدأ رونق من موقف يعرفه كل واحد فينا: تبي تشتري حاجة من محل ليبي، وتلقى روحك بين صفحات كثيرة وتسأل عن السعر والمقاس والتوصيل. حبّينا نجمع هالتفاصيل في مكان واحد، ونخلي الوصول للمحلات اللي نحبّوها أسهل.</p><p>اليوم، في رونق تقدر تتسوق من بيتك، تختار اللي يناسبك وتشوف سعر التوصيل قبل ما تطلب. توصّل طلبك للتاجر في رسالة واتساب واضحة، والمنتج يوصلك لعندك حسب مدينة التوصيل اللي يحددها المتجر.</p><Link className="button" to="/catalog">اكتشف سوق رونق <ArrowLeft size={18}/></Link></section></div>
+    <div className="about-layout"><img src="/media/runaq-welcome.webp" alt="رونق RUNAQ"/><section className="panel"><h2>من نحن</h2><p>بدأ رونق من موقف يعرفه كل واحد فينا: تبي تشتري حاجة من محل ليبي، وتلقى روحك بين صفحات كثيرة وتسأل عن السعر والمقاس والتوصيل. حبّينا نجمع هالتفاصيل في مكان واحد، ونخلي الوصول للمحلات اللي نحبّوها أسهل.</p><p>اليوم، في رونق تقدر تتسوق من بيتك، تختار اللي يناسبك وتشوف سعر التوصيل قبل ما تطلب. توصّل طلبك للتاجر في رسالة واتساب واضحة، والمنتج يوصلك لعندك حسب مدينة التوصيل اللي يحددها المتجر.</p><Link className="button" to="/catalog">اكتشف سوق رونق <ArrowLeft size={18}/></Link></section></div>
     <div className="about-points"><div><Store/><h3>متاجر ليبية</h3></div><div><MapPin/><h3>توصيل حسب المدينة</h3></div><div><MessageCircle/><h3>طلبات عبر واتساب</h3></div></div>
   </div>;
 }
