@@ -204,6 +204,7 @@ function Product({id,storeSlug,data,account,current}) {
   const product=merchant.data?.product;
   const store=merchant.data?.store;
   const [selection,setSelection]=useState({name:account?.role==='buyer'?account.display:'',city:'',size:'',color:''});
+  const [customCity,setCustomCity]=useState(false);
   const [photoIndex,setPhotoIndex]=useState(null);
   const [order,setOrder]=useState(null);
   const [checkout]=useState(()=>crypto.randomUUID());
@@ -219,6 +220,11 @@ function Product({id,storeSlug,data,account,current}) {
   const currentPhoto=photoIndex ?? Math.max(matchedPhoto,0);
   const selectedPhoto=photos[currentPhoto];
   const update=e=>setSelection(old=>({...old,[e.target.name]:e.target.value}));
+  function chooseCity(e) {
+    const city=e.target.value;
+    setCustomCity(city==='other');
+    setSelection(old=>({...old,city:city==='other'?'':city}));
+  }
   function chooseColor(color) {
     setSelection(old=>({...old,color}));
     setPhotoIndex(null);
@@ -258,10 +264,16 @@ function Product({id,storeSlug,data,account,current}) {
             </label>)}</div>
           </fieldset>}
           <label className="field">اسمك<input name="name" autoComplete="name" required value={selection.name} onChange={update}/></label>
-          {deliveryPending?<label className="field">المدينة
-            <input name="city" value={selection.city} onChange={update} autoComplete="address-level2" list="order-cities" maxLength={45} placeholder="اكتب اسم مدينتك" required/>
-            <datalist id="order-cities">{cities.map(city=><option key={city} value={city}/>)}</datalist>
-          </label>:<label className="field">المدينة<select name="city" value={selection.city} onChange={update} required><option value="">اختر المدينة</option>{configuredCities.map(city=><option key={city}>{city}</option>)}</select></label>}
+          <label className="field">المدينة
+            <select name="city" value={deliveryPending&&customCity?'other':selection.city} onChange={chooseCity} required>
+              <option value="">اختر المدينة</option>
+              {(deliveryPending?cities:configuredCities).map(city=><option key={city} value={city}>{city}</option>)}
+              {deliveryPending&&<option value="other">مدينة أو منطقة أخرى</option>}
+            </select>
+          </label>
+          {deliveryPending&&customCity&&<label className="field">اسم المدينة أو المنطقة
+            <input name="city" value={selection.city} onChange={update} autoComplete="address-level2" maxLength={45} required/>
+          </label>}
           {deliveryPending?<div className="total"><span>التوصيل بالتنسيق مع التاجر</span><strong>سعر القطعة {formatPrice(product.price)}</strong></div>:ship!==undefined&&<div className="total"><span>التوصيل {formatPrice(ship)}</span><strong>الإجمالي {formatPrice(product.price+ship)}</strong></div>}
           <ErrorText>{error}</ErrorText>
           <button className="button" disabled={busy||isDemo}><MessageCircle size={19}/>{busy?'جارٍ تجهيز الطلب…':'اطلب عبر واتساب'}</button>
