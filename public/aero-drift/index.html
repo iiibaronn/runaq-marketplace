@@ -301,6 +301,7 @@ let lastStep=-Infinity;
 let wheelTimer;
 let queuedWheel;
 let bagging=false;
+let queuedBag=false;
 const animations=new Set();
 
 function readStore(key,fallback) {
@@ -488,6 +489,7 @@ async function go(index,direction=Math.sign(index-active)) {
   play(shadow,[{opacity:1},{opacity:.35,offset:.43},{opacity:1}],{duration:1100,easing:slide}),
  ]);
  busy=false;
+ if(queuedBag){queuedBag=false;void addBag();}
  if(queued){
   const pending=queued;
   queued=null;
@@ -607,7 +609,8 @@ function updateBagDisplay() {
  }
 }
 async function addBag() {
- if(bagging || busy) return;
+ if(bagging) return;
+ if(busy){queuedBag=true;return;}
  bagging=true;
  const shoe=colourways[active];
  if(!reduced.matches){
