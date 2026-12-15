@@ -368,7 +368,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .store-brand-preview{display:flex;align-items:center;gap:14px;padding:13px;border:1px solid var(--line);border-radius:16px;background:color-mix(in srgb,var(--shop-accent) 10%,var(--white))}
 .store-brand-preview strong{display:block;font-family:var(--display);font-size:clamp(1.5rem,3vw,2.5rem);overflow-wrap:anywhere}
 .store-brand-preview .merchant-avatar{width:67px;height:67px;flex:none;border-radius:15px}
-.product-detail .whatsapp-contact{margin-top:13px}
 .profile-actions{display:flex;flex-wrap:wrap;gap:9px}
 .product-detail,.about-layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;align-items:start}
 .product-detail .panel{padding:clamp(18px,3vw,40px)}

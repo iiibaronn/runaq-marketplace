@@ -168,12 +168,6 @@ function Catalog({data,category,query,trending}) {
     <div className="catalog-grid">{data.data?<Grid products={filtered} shops={data.data.shops}/>:<Busy error={data.error}/>}</div>
   </div>;
 }
-function WhatsAppContact({url}) {
-  return url?<a className="button secondary whatsapp-contact" href={url} target="_blank" rel="noreferrer">
-    <MessageCircle size={18}/>تواصل عبر واتساب
-  </a>:null;
-}
-
 function Merchant({slug,profile,account}) {
   const state=useData('/merchant/'+encodeURIComponent(slug||''));
   const [error,setError]=useState('');
@@ -196,7 +190,6 @@ function Merchant({slug,profile,account}) {
         {store.story&&<p>{store.story}</p>}
       </div>
       <div className="profile-actions">
-        <WhatsAppContact url={store.contactUrl}/>
         {account?.slug!==slug&&<button className="button" disabled={busy} onClick={follow}><Heart size={18} fill={following?'currentColor':'none'}/>{following?'إلغاء المتابعة':'تابع حساب التاجر'}</button>}
         <Link className="button secondary" to={(profile?'/store/':'/merchant/')+slug}>{profile?'صفحة المتجر':'حساب التاجر'}<ArrowLeft size={17}/></Link>
       </div>
@@ -253,8 +246,7 @@ function Product({id,storeSlug,data,account,current}) {
         </div>}
       </div>
       <section className="panel"><Link to={'/merchant/'+store.slug} className="product-store">{store.logo&&<img src={store.logo} alt=""/>}{store.name}</Link><h1>{product.name}</h1><p className="price">{formatPrice(product.price)}</p>{product.description&&<p>{product.description}</p>}
-        <WhatsAppContact url={store.contactUrl}/>
-        {order?<><Notice>تم تجهيز الطلب رقم {order.id}</Notice><a className="button" href={order.url}>افتح واتساب <MessageCircle size={18}/></a></>:<form className="form" onSubmit={submit}>
+        {order?<div className="form"><Notice>رسالة الطلب رقم {order.id} جاهزة. اضغط «إرسال» داخل واتساب.</Notice><a className="button" href={order.url}>افتح الرسالة في واتساب <MessageCircle size={18}/></a></div>:<form className="form" onSubmit={submit}>
           {product.sizes.length>0&&<label className="field">المقاس<select name="size" value={selection.size} onChange={update} required><option value="">اختر المقاس</option>{product.sizes.map(s=><option key={s}>{s}</option>)}</select></label>}
           {product.colors.length>0&&<fieldset className="product-colors">
             <legend>اختر اللون</legend>

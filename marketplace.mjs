@@ -66,8 +66,8 @@ async function startSession(res,account) {
 const sellerStore = a => one('SELECT * FROM @stores WHERE owner=?',requireRole(a,'seller').id);
 function storeView(store) {
   const display=store.display ?? demoStores.find(s=>s.slug===store.slug)?.display ?? store.name;
-  const {slug,name,accent,story,logo,featured,delivery,theme,whatsapp} = store;
-  return {slug,name,accent,story,logo,featured,theme,delivery:JSON.parse(delivery),display,contactUrl:whatsapp?'https://wa.me/'+whatsapp:null};
+  const {slug,name,accent,story,logo,featured,delivery,theme} = store;
+  return {slug,name,accent,story,logo,featured,theme,delivery:JSON.parse(delivery),display};
 }
 const productSummary='p.id,p.store,p.name,p.category,p.price,p.image,p.sizes,p.colors,p.description,p.hidden,p.published';
 function productView(row) {
@@ -307,23 +307,39 @@ async function api(req,res,path,defer) {
     const p=await one('SELECT * FROM @products WHERE id=? AND hidden=0',productId);
     if (!p) fail(404,'المنتج غير متاح.');
     const store=await one('SELECT * FROM @stores WHERE slug=?',p.store);
-    const owner=store.owner && await one('SELECT phone FROM @accounts WHERE id=?',store.owner);
+    if (!store.owner) fail(409,'هذا المنتج للعرض التجريبي.');
+    const recipient=store.whatsapp || (await one('SELECT phone FROM @accounts WHERE id=?',store.owner))?.phone;
+    if (!recipient) fail(409,'المتجر لا يستقبل الطلبات عبر واتساب حاليًا.');
     const shipping=JSON.parse(store.delivery);
     const name=clean(data.name,65);
     const city=clean(data.city,45);
-    const size=clean(data.size,50);
+    const size=clean(data.size,180);
     const color=clean(data.color,180);
     const v=productView(p);
     if (!name || !has(shipping,city) || (v.sizes.length && !v.sizes.includes(size)) || (v.colors.length && !v.colors.includes(color))) fail(400,'أكمل الاسم والمدينة وخيارات المنتج.');
-    if (!owner) fail(409,'هذا المنتج للعرض التجريبي.');
     const buyer=account?.role==='buyer'?account.id:null;
     const checkout=sha(JSON.stringify([data.checkout,buyer,p.id,name,city,size,color]));
-    const {id,price,delivery}=await one(`INSERT INTO @orders(id,store,product,buyer,item,name,city,size,color,price,delivery,status,created,checkout)
+    const {id,item,price,delivery}=await one(`INSERT INTO @orders(id,store,product,buyer,item,name,city,size,color,price,delivery,status,created,checkout)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?)
-      ON CONFLICT(checkout) DO UPDATE SET checkout=excluded.checkout RETURNING id,price,delivery`,
+      ON CONFLICT(checkout) DO UPDATE SET checkout=excluded.checkout RETURNING id,item,price,delivery`,
     randomBytes(6).toString('hex').toUpperCase(),p.store,p.id,buyer,p.name,name,city,size,color,p.price,shipping[city],Date.now(),checkout);
-    const message=[`مرحبًا، أريد تأكيد الطلب #${id}`,p.name,size&&'المقاس '+size,color&&'اللون '+color,'الاسم '+name,'المدينة '+city,`سعر المنتج ${price/1000} د.ل`,`التوصيل ${delivery/1000} د.ل`,`الإجمالي ${(price+delivery)/1000} د.ل`].filter(Boolean).join('\n');
-    return {id,url:'https://wa.me/'+(store.whatsapp||owner.phone)+'?text='+encodeURIComponent(message)};
+    const message=[
+      `مرحبًا، أودّ طلب هذه القطعة من ${store.name} عبر رونق.`,
+      '',
+      `رقم الطلب: #${id}`,
+      `الصنف: ${categories[p.category] ?? p.category}`,
+      `القطعة: ${item}`,
+      `رقم المنتج: #${p.id}`,
+      ...(size?[`المقاس: ${size}`]:[]),
+      ...(color?[`اللون: ${color}`]:[]),
+      '',
+      `اسم الزبون: ${name}`,
+      `المدينة: ${city}`,
+      `سعر القطعة: ${price/1000} د.ل`,
+      `التوصيل: ${delivery/1000} د.ل`,
+      `الإجمالي: ${(price+delivery)/1000} د.ل`,
+    ].join('\n');
+    return {id,url:'https://wa.me/'+recipient+'?text='+encodeURIComponent(message)};
   }
   if (path==='/api/seller/store') {
     const store=await sellerStore(account);

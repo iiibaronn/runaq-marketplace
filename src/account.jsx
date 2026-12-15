@@ -293,9 +293,9 @@ function ShopForm({store,reload}) {
     <label className="field">تصميم واجهة المتجر<select name="theme" defaultValue={store.theme}><option value="natural">طبيعي</option><option value="editorial">داكن</option><option value="minimal">هادئ</option></select></label>
     <label className="field">نبذة عن المتجر<textarea name="story" rows={3} maxLength={500} defaultValue={store.story}/></label>
     <PhotoField value={logo} setValue={setLogo} label="شعار المتجر" onBusy={setUploading}/>
-    <h2>تواصل الزبائن</h2>
-    <PhoneField name="whatsapp" label="رقم واتساب المتجر" value={whatsapp} onChange={setWhatsapp} required={false}/>
-    <p className="subtle">يظهر هذا الرقم للزبائن عند الضغط على زر التواصل. اتركه فارغًا لإخفاء الزر.</p>
+    <h2>استقبال الطلبات</h2>
+    <PhoneField name="whatsapp" label="رقم واتساب لاستقبال الطلبات" value={whatsapp} onChange={setWhatsapp} required={false}/>
+    <p className="subtle">تُفتح رسائل الطلبات الجاهزة على هذا الرقم. إذا تركته فارغًا، تُفتح على رقم تسجيل التاجر.</p>
     <h2>أسعار التوصيل</h2><p className="subtle">اترك الحقل فارغًا للمدن التي لا توصل إليها. اكتب 0 للتوصيل المجاني.</p>
     <div className="city-list">{cities.map(city=><label className="field" key={city}>{city}<input type="number" step=".001" min="0" max="10000" name={'city-'+city} defaultValue={store.delivery[city]!==undefined?store.delivery[city]/1000:''}/></label>)}</div>
     <ErrorText>{error}</ErrorText>{notice&&<Notice>{notice}</Notice>}<button disabled={pending||uploading} className="button">احفظ الإعدادات</button>
