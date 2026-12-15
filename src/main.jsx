@@ -120,10 +120,7 @@ function Hero() {
       <div><h1 id="welcome-heading">جمعنالك كل شيء<br/>في مكان واحد.</h1>
         <p>تسوّق من بيتك من متاجر ليبية، وكل شيء يوصلك لعندك.</p>
       </div>
-      <div className="hero-actions">
-        <Link to="/catalog" className="button">تسوّق الآن <ArrowLeft size={19}/></Link>
-        <a href="/aero-drift/index.html" className="text-link">معرض الأحذية التفاعلي <ArrowUpLeft size={16}/></a>
-      </div>
+      <Link to="/catalog" className="button">تسوّق الآن <ArrowLeft size={19}/></Link>
     </div>
   </section>;
 }
@@ -171,6 +168,12 @@ function Catalog({data,category,query,trending}) {
     <div className="catalog-grid">{data.data?<Grid products={filtered} shops={data.data.shops}/>:<Busy error={data.error}/>}</div>
   </div>;
 }
+function WhatsAppContact({url}) {
+  return url?<a className="button secondary whatsapp-contact" href={url} target="_blank" rel="noreferrer">
+    <MessageCircle size={18}/>تواصل عبر واتساب
+  </a>:null;
+}
+
 function Merchant({slug,profile,account}) {
   const state=useData('/merchant/'+encodeURIComponent(slug||''));
   const [error,setError]=useState('');
@@ -186,10 +189,15 @@ function Merchant({slug,profile,account}) {
   }
   return <div className="wrap page">
     <section className={'merchant-profile theme-'+store.theme} style={{'--shop-accent':store.accent}}>
-      <div className="merchant-avatar">{store.logo?<img src={store.logo} alt=""/>:profile?<UserRound size={32}/>:<Store size={32}/>}</div>
-      <div><h1>{profile?store.display:store.name}</h1><p>{profile?store.name:store.display}</p>{store.story&&<p>{store.story}</p>}</div>
+      <div className="merchant-avatar">{store.logo?<img src={store.logo} alt={'شعار '+store.name}/>:<Store size={32}/>}</div>
+      <div className="merchant-identity">
+        <h1>{store.name}</h1>
+        <p className="merchant-owner"><UserRound size={17}/> {profile?'حساب التاجر':'التاجر'} {store.display}</p>
+        {store.story&&<p>{store.story}</p>}
+      </div>
       <div className="profile-actions">
-        {profile&&account?.slug!==slug&&<button className="button" disabled={busy} onClick={follow}><Heart size={18} fill={following?'currentColor':'none'}/>{following?'إلغاء المتابعة':'تابع حساب التاجر'}</button>}
+        <WhatsAppContact url={store.contactUrl}/>
+        {account?.slug!==slug&&<button className="button" disabled={busy} onClick={follow}><Heart size={18} fill={following?'currentColor':'none'}/>{following?'إلغاء المتابعة':'تابع حساب التاجر'}</button>}
         <Link className="button secondary" to={(profile?'/store/':'/merchant/')+slug}>{profile?'صفحة المتجر':'حساب التاجر'}<ArrowLeft size={17}/></Link>
       </div>
     </section><ErrorText>{error}</ErrorText>
@@ -198,10 +206,12 @@ function Merchant({slug,profile,account}) {
 }
 function Product({id,storeSlug,data,account,current}) {
   const common=data.data?.products.find(p=>p.id===id);
-  const merchant=useData((common?.store||storeSlug)?'/merchant/'+encodeURIComponent(common?.store||storeSlug):null);
-  const product=merchant.data?.products.find(p=>p.id===id);
+  const slug=common?.store||storeSlug;
+  const merchant=useData(slug?'/merchant/'+encodeURIComponent(slug)+'?product='+id:null);
+  const product=merchant.data?.product;
   const store=merchant.data?.store;
   const [selection,setSelection]=useState({name:account?.role==='buyer'?account.display:'',city:'',size:'',color:''});
+  const [photoIndex,setPhotoIndex]=useState(null);
   const [order,setOrder]=useState(null);
   const [checkout]=useState(()=>crypto.randomUUID());
   const [error,setError]=useState('');
@@ -209,7 +219,20 @@ function Product({id,storeSlug,data,account,current}) {
   if (!product || !store) return <div className="wrap page"><Busy error={merchant.error||data.error||(merchant.data||data.data&&!common&&!storeSlug?'المنتج غير متاح.':null)}/></div>;
   const ship=store.delivery[selection.city];
   const isDemo=['bayt','miraa','athar','sawt'].includes(store.slug);
+  const photos=product.gallery ?? [];
+  const matchedPhoto=selection.color?photos.findIndex(photo=>photo.color===selection.color):-1;
+  const currentPhoto=photoIndex ?? Math.max(matchedPhoto,0);
+  const selectedPhoto=photos[currentPhoto];
   const update=e=>setSelection(old=>({...old,[e.target.name]:e.target.value}));
+  function chooseColor(color) {
+    setSelection(old=>({...old,color}));
+    setPhotoIndex(null);
+  }
+  function choosePhoto(index) {
+    const color=photos[index]?.color;
+    if (color && product.colors.includes(color)) setSelection(old=>({...old,color}));
+    setPhotoIndex(index);
+  }
   async function submit(e) {
     e.preventDefault();setBusy(true);setError('');
     try {
@@ -222,11 +245,24 @@ function Product({id,storeSlug,data,account,current}) {
   return <div className="wrap page">
     <Link to={'/store/'+store.slug} className="text-link back"><ChevronRight size={17}/>{store.name}</Link>
     <div className="product-detail">
-      <div className="detail-photo">{product.image?<img src={product.image} alt={product.name}/>:<ShoppingBag size={50}/>}</div>
-      <section className="panel"><Link to={'/merchant/'+store.slug} className="subtle">حساب {store.display}</Link><h1>{product.name}</h1><p className="price">{formatPrice(product.price)}</p>{product.description&&<p>{product.description}</p>}
+      <div className="product-gallery">
+        <div className="detail-photo">{selectedPhoto?<img src={selectedPhoto.src} alt={product.name+(selectedPhoto.color?' · '+selectedPhoto.color:'')}/>:<ShoppingBag size={50}/>}</div>
+        {photos.length>1&&<div className="gallery-thumbs" role="group" aria-label="صور المنتج">
+          {photos.map((photo,index)=><button type="button" key={photo.src} aria-pressed={currentPhoto===index}
+            aria-label={'الصورة '+(index+1)+(photo.color?'، '+photo.color:'')} onClick={()=>choosePhoto(index)}><img src={photo.src} alt="" loading="lazy"/></button>)}
+        </div>}
+      </div>
+      <section className="panel"><Link to={'/merchant/'+store.slug} className="product-store">{store.logo&&<img src={store.logo} alt=""/>}{store.name}</Link><h1>{product.name}</h1><p className="price">{formatPrice(product.price)}</p>{product.description&&<p>{product.description}</p>}
+        <WhatsAppContact url={store.contactUrl}/>
         {order?<><Notice>تم تجهيز الطلب رقم {order.id}</Notice><a className="button" href={order.url}>افتح واتساب <MessageCircle size={18}/></a></>:<form className="form" onSubmit={submit}>
           {product.sizes.length>0&&<label className="field">المقاس<select name="size" value={selection.size} onChange={update} required><option value="">اختر المقاس</option>{product.sizes.map(s=><option key={s}>{s}</option>)}</select></label>}
-          {product.colors.length>0&&<label className="field">اللون<select name="color" value={selection.color} onChange={update} required><option value="">اختر اللون</option>{product.colors.map(s=><option key={s}>{s}</option>)}</select></label>}
+          {product.colors.length>0&&<fieldset className="product-colors">
+            <legend>اختر اللون</legend>
+            <div>{product.colors.map(color=><label key={color}>
+              <input type="radio" name="color" value={color} required checked={selection.color===color} onChange={()=>chooseColor(color)}/>
+              <span>{color}</span>
+            </label>)}</div>
+          </fieldset>}
           <label className="field">اسمك<input name="name" autoComplete="name" required value={selection.name} onChange={update}/></label>
           <label className="field">المدينة<select name="city" value={selection.city} onChange={update} required><option value="">اختر المدينة</option>{Object.keys(store.delivery).map(city=><option key={city}>{city}</option>)}</select></label>
           {ship!==undefined&&<div className="total"><span>التوصيل {formatPrice(ship)}</span><strong>الإجمالي {formatPrice(product.price+ship)}</strong></div>}

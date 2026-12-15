@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Mail, MessageCircle, Phone, ShoppingBag } from 'lucide-react';
 import { categories } from '../catalog.mjs';
+import { asciiDigits, formatLocalPhone, localPhone } from '../phone.mjs';
 
 export const formatPrice = value => new Intl.NumberFormat('ar-LY',{maximumFractionDigits:3}).format(value/1000)+' د.ل';
 export const waSupport = 'https://wa.me/218944111082';
@@ -44,8 +45,29 @@ export function Reveal({as:Tag='div',className='',children,style,...rest}) {
   },[]);
   return <Tag ref={node} className={className} style={style} {...rest}>{children}</Tag>;
 }
-export function PhoneField({value,onChange}) {
-  return <label className="field">رقم الهاتف<span className="phone-field" dir="ltr"><b>+218</b><input aria-label="رقم الهاتف المحلي" type="tel" inputMode="numeric" autoComplete="tel-national" name="phone" placeholder="9X XXX XXXX" value={value} onChange={onChange} required /></span></label>;
+export function PhoneField({value,onChange,name='phone',label='رقم الهاتف',required=true}) {
+  function update(event) {
+    const input=event.currentTarget;
+    const local=localPhone(input.value);
+    const digits=local.slice(0,9);
+    const left=asciiDigits(input.value.slice(0,input.selectionStart)).replace(/[^0-9]/g,'').length;
+    const prefixDigits=asciiDigits(input.value).replace(/[^0-9]/g,'').length-local.length;
+    const formatted=formatLocalPhone(digits);
+    const caret=formatLocalPhone(digits.slice(0,Math.max(0,left-prefixDigits))).length;
+    onChange(digits);
+    requestAnimationFrame(()=>{
+      if (document.activeElement===input && input.value===formatted) input.setSelectionRange(caret,caret);
+    });
+  }
+  return <label className="field">{label}
+    <span className="phone-field" dir="ltr">
+      <b>+218</b>
+      <input aria-label={name==='phone'?'رقم الهاتف المحلي':label} aria-describedby={name+'-format'} type="tel" inputMode="numeric"
+        autoComplete="tel-national" name={name} placeholder="91 123 45 67" pattern="9[0-9] [0-9]{3} [0-9]{2} [0-9]{2}"
+        value={formatLocalPhone(value)} onChange={update} required={required}/>
+    </span>
+    <small id={name+'-format'}>رقمان للشبكة، ثم سبعة أرقام للمشترك.</small>
+  </label>;
 }
 export function ErrorText({children}) {
   return children?<p className="error" role="alert">{children}</p>:null;
@@ -62,7 +84,7 @@ export function ProductCard({product,store,Link}) {
       {product.image?<img src={product.image} alt="" loading="lazy" decoding="async" />:<ShoppingBag size={42} strokeWidth={1}/>}
       {store?.featured===1&&<span className="product-badge">متجر مميّز</span>}
     </Link>
-    <div className="product-meta"><div><Link className="subtle" to={'/merchant/'+product.store}>{store?.display || categories[product.category]}</Link><h3><Link to={'/product/'+product.id+'?store='+encodeURIComponent(product.store)}>{product.name}</Link></h3><strong>{formatPrice(product.price)}</strong></div>
+    <div className="product-meta"><div><Link className="product-store" to={'/merchant/'+product.store}>{store?.logo&&<img src={store.logo} alt="" loading="lazy"/>}{store?.name || categories[product.category]}</Link><h3><Link to={'/product/'+product.id+'?store='+encodeURIComponent(product.store)}>{product.name}</Link></h3><strong>{formatPrice(product.price)}</strong></div>
       <Link to={'/product/'+product.id+'?store='+encodeURIComponent(product.store)} className="circle" aria-label={'عرض '+product.name}><ArrowLeft size={17}/></Link></div>
   </Reveal>;
 }
@@ -74,7 +96,7 @@ export function Footer({Link}) {
         <div><h3>رونق</h3><Link to="/about">قصتنا ومن نحن</Link><Link to="/catalog">تصفّح المنتجات</Link><Link to="/auth?role=seller&mode=signup">افتح متجرك</Link></div>
         <div><h3>تواصل معنا</h3><a href="tel:+218944111082"><Phone size={16}/><bdi>0944111082</bdi></a><a href="mailto:runaqstoree@gmail.com"><Mail size={16}/><bdi>runaqstoree@gmail.com</bdi></a><a href={waSupport} target="_blank" rel="noreferrer"><MessageCircle size={16}/>واتساب رونق</a></div>
       </div>
-      <div className="footer-base"><span>© {new Date().getFullYear()} رونق</span><div className="social"><a href="tel:+218944111082" aria-label="اتصل بنا"><Phone size={18}/></a><a href="mailto:runaqstoree@gmail.com" aria-label="راسلنا بالبريد"><Mail size={18}/></a><a href={waSupport} target="_blank" rel="noreferrer" aria-label="تواصل عبر واتساب"><MessageCircle size={18}/></a></div></div>
+      <div className="footer-base"><span>© {new Date().getFullYear()} رونق</span><div className="social"><a href="tel:+218944111082" aria-label="اتصل بنا"><Phone size={18}/></a><a href="mailto:runaqstoree@gmail.com" aria-label="راسلنا بالبريد"><Mail size={18}/></a><a href={waSupport} target="_blank" rel="noreferrer" aria-label="تواصل مع دعم رونق عبر واتساب"><MessageCircle size={18}/></a></div></div>
     </div>
   </footer>;
 }

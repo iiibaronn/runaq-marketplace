@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Clipboard, ExternalLink, Eye, EyeOff, FileText, LogOut, Package, Plus, RefreshCw, Settings2, ShoppingBag, UserRound } from 'lucide-react';
+import { localPhone } from '../phone.mjs';
+import { MAX_PHOTO_LENGTH, MAX_PRODUCT_PHOTOS, variants } from '../product-options.mjs';
 import { categories, cities, statuses } from '../catalog.mjs';
 import { api, Brand, Busy, Empty, ErrorText, formatPrice, Notice, PhoneField, useData } from './ui.jsx';
 
@@ -53,11 +55,11 @@ export function Auth({params,setAccount,go,Link}) {
     <form className="form" onSubmit={submit}>
       {signup&&<label className="field">اسمك<input name="display" autoComplete="name" required maxLength={65}/></label>}
       {signup&&role==='seller'&&<label className="field">اسم المتجر<input name="shop" required maxLength={65}/></label>}
-      <PhoneField value={phone} onChange={e=>setPhone(e.target.value)}/>
+      <PhoneField value={phone} onChange={setPhone}/>
       <PasswordField newPassword={signup}/>
+      {!signup&&<Link className="text-link forgot-password" to={'/reset-password?role='+role+suffix}>نسيت كلمة المرور؟</Link>}
       <ErrorText>{error}</ErrorText>
       <button className="button" disabled={pending}>{pending?'لحظة…':signup?'إنشاء الحساب':'دخول'}<ArrowLeft size={17}/></button>
-      {!signup&&<Link className="text-link" to={'/reset-password?role='+role+suffix}>نسيت كلمة المرور؟</Link>}
       <Link className="text-link" to={'/auth?role='+role+'&mode='+(signup?'login':'signup')+suffix}>{signup?'عندك حساب؟ سجّل الدخول':'أول مرة؟ أنشئ حسابك'}</Link>
     </form>
   </AuthShell>;
@@ -90,7 +92,7 @@ export function Reset({params,Link}) {
   return <AuthShell title="استعادة كلمة المرور" subtitle={role==='seller'?'حساب التاجر':'حساب الزبون'}>
     {notice&&<Notice>{notice}</Notice>}
     {step!=='done'&&<form className="form" onSubmit={submit}>
-      {step==='phone'?<PhoneField value={phone} onChange={e=>setPhone(e.target.value)}/>:<>
+      {step==='phone'?<PhoneField value={phone} onChange={setPhone}/>:<>
         <label className="field">رمز واتساب<input name="code" inputMode="numeric" autoComplete="one-time-code" dir="ltr" pattern="[0-9٠-٩۰-۹]{6}" required maxLength={6}/></label>
         <PasswordField label="كلمة المرور الجديدة" newPassword/>
         <PasswordField label="تأكيد كلمة المرور" name="confirmation" newPassword/>
@@ -123,87 +125,180 @@ export function Account(props) {
     <div className="section-head page-head"><div><h1>حسابي</h1><p>أهلاً {account.display}</p></div><SignOut {...props}/></div>
     {account.role==='seller'?<Link to="/dashboard" className="button">لوحة التاجر <ArrowLeft size={16}/></Link>:<>
       <div className="segmented account-tabs">{[['orders','مشترياتي'],['invoices','فواتيري'],['follows','التجّار الذين أتابعهم']].map(([key,label])=><button key={key} className={key===tab?'selected':''} onClick={()=>{setTab(key);setInvoice(null);buyer.reload();}}>{label}</button>)}</div>
-      {!buyer.data?<Busy error={buyer.error}/>:tab==='follows'?(buyer.data.follows.length?<div className="account-follows">{buyer.data.follows.map(s=><Link className="panel" key={s.slug} to={'/merchant/'+s.slug}><UserRound size={22}/><span><strong>{s.display}</strong><br/>{s.name}</span><ArrowLeft size={16}/></Link>)}</div>:<Empty>الحسابات التي تتابعها ستظهر هنا.</Empty>):tab==='invoices'&&invoice?<section className="panel invoice">
+      {!buyer.data?<Busy error={buyer.error}/>:tab==='follows'?(buyer.data.follows.length?<div className="account-follows">{buyer.data.follows.map(s=><Link className="panel" key={s.slug} to={'/merchant/'+s.slug}><span className="follow-logo">{s.logo?<img src={s.logo} alt=""/>:<UserRound size={22}/>}</span><span><strong>{s.name}</strong><br/>{s.display}</span><ArrowLeft size={16}/></Link>)}</div>:<Empty>الحسابات التي تتابعها ستظهر هنا.</Empty>):tab==='invoices'&&invoice?<section className="panel invoice">
         <h2>فاتورة الطلب</h2><p><bdi>#{invoice.id}</bdi></p><p>{invoice.item} — {formatPrice(invoice.price)}</p><p>التوصيل — {formatPrice(invoice.delivery)}</p><p><strong>الإجمالي {formatPrice(invoice.price+invoice.delivery)}</strong></p>
         <div className="inline no-print"><button className="button" onClick={()=>print()}>طباعة الفاتورة</button><button className="button secondary" onClick={()=>setInvoice(null)}>كل الفواتير</button></div>
       </section>:<OrderRows orders={tab==='invoices'?buyer.data.orders.filter(o=>o.status===3):buyer.data.orders}>{tab==='invoices'?o=><button className="button secondary" onClick={()=>setInvoice(o)}><FileText size={16}/>عرض الفاتورة</button>:null}</OrderRows>}
     </>}
   </div>;
 }
-function PhotoField({value,setValue,label='صورة المنتج'}) {
+async function encodePhoto(file) {
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('اختر صورة JPG أو PNG أو WEBP.');
+  if (file.size>15*1024*1024) throw new Error('اختر صورة أصغر من 15 ميغابايت.');
+  const bitmap=await createImageBitmap(file);
+  const canvas=document.createElement('canvas');
+  const ratio=Math.min(1,650/Math.max(bitmap.width,bitmap.height));
+  canvas.width=Math.max(1,Math.round(bitmap.width*ratio));
+  canvas.height=Math.max(1,Math.round(bitmap.height*ratio));
+  canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+  bitmap.close();
+  const encoded=canvas.toDataURL('image/webp',.74);
+  if (encoded.length>MAX_PHOTO_LENGTH) throw new Error('الصورة كبيرة. جرّب صورة أصغر.');
+  return encoded;
+}
+
+function PhotoField({value,setValue,label,onBusy}) {
   const [error,setError]=useState('');
+  const [loading,setLoading]=useState(false);
   async function upload(e) {
     const file=e.target.files?.[0];
-    setError('');
+    e.target.value='';
     if (!file) return;
-    try {
-      if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('اختر صورة JPG أو PNG أو WEBP.');
-      if (file.size>15*1024*1024) throw new Error('اختر صورة أصغر من 15 ميغابايت.');
-      const bitmap=await createImageBitmap(file);
-      const canvas=document.createElement('canvas');
-      const ratio=Math.min(1,650/Math.max(bitmap.width,bitmap.height));
-      canvas.width=Math.max(1,Math.round(bitmap.width*ratio));
-      canvas.height=Math.max(1,Math.round(bitmap.height*ratio));
-      canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
-      bitmap.close();
-      const encoded=canvas.toDataURL('image/webp',.74);
-      if (encoded.length>280000) throw new Error('الصورة كبيرة. جرّب صورة أصغر.');
-      setValue(encoded);
-    } catch(e) {setError(e.message);}
+    setError('');
+    setLoading(true);
+    onBusy(true);
+    try {setValue(await encodePhoto(file));}
+    catch(e) {setError(e.message);}
+    finally {setLoading(false);onBusy(false);}
   }
-  return <div className="form photo-field">
-    {value&&<img alt="معاينة الصورة" src={value}/>}
-    <label className="field">{label}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={upload}/></label>
-    <label className="field">أو رابط الصورة<input type="url" dir="ltr" placeholder="https://" value={value.startsWith('https:')?value:''} onChange={e=>setValue(e.target.value)}/></label>
-    {value&&<button type="button" className="plain" onClick={()=>setValue('')}>إزالة الصورة</button>}
+  return <div className="form photo-field" aria-busy={loading}>
+    <label className="field">{label}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={upload} disabled={loading}/></label>
+    <label className="field">أو رابط الشعار<input type="url" dir="ltr" placeholder="https://" value={value.startsWith('https:')?value:''} onChange={e=>setValue(e.target.value)} disabled={loading}/></label>
+    {value&&<button type="button" className="plain" disabled={loading} onClick={()=>setValue('')}>إزالة الشعار</button>}
     <ErrorText>{error}</ErrorText>
   </div>;
 }
+
+function ProductGalleryField({gallery,setGallery,colors,loading,setLoading}) {
+  const [error,setError]=useState('');
+  const [url,setUrl]=useState('');
+  function appendPhotos(sources) {
+    setGallery(previous=>{
+      const unique=[...new Set(sources)].filter(src=>!previous.some(photo=>photo.src===src));
+      return [...previous,...unique.map(src=>({src,color:''}))].slice(0,MAX_PRODUCT_PHOTOS);
+    });
+  }
+  async function upload(e) {
+    const files=Array.from(e.target.files);
+    e.target.value='';
+    if (!files.length) return;
+    setError('');
+    if (files.length+gallery.length>MAX_PRODUCT_PHOTOS) {setError('أضف حتى 6 صور للمنتج.');return;}
+    setLoading(true);
+    try {
+      const sources=[];
+      for (const file of files) sources.push(await encodePhoto(file));
+      appendPhotos(sources);
+    } catch(e) {setError(e.message);}
+    finally {setLoading(false);}
+  }
+  function addUrl() {
+    setError('');
+    try {
+      const parsed=new URL(url.trim());
+      if (parsed.protocol!=='https:' || parsed.username || parsed.password || parsed.href.length>600) throw new Error();
+      if (gallery.some(photo=>photo.src===parsed.href)) {setError('هذه الصورة مضافة بالفعل.');return;}
+      appendPhotos([parsed.href]);
+      setUrl('');
+    } catch {setError('أدخل رابط صورة يبدأ بـ https://.');}
+  }
+  const change=(index,alter)=>setGallery(items=>alter(items,index));
+  return <fieldset className="gallery-field" disabled={loading}>
+    <legend>صور المنتج</legend>
+    <p className="subtle">أضف حتى 6 صور. الصورة الأولى هي الغلاف، ويمكن ربط كل صورة بلون.</p>
+    {gallery.length>0&&<div className="gallery-editor">{gallery.map((photo,index)=><div className="gallery-entry" key={photo.src}>
+      <img src={photo.src} alt={index===0?'معاينة الغلاف':'معاينة الصورة'}/>
+      {colors.length>0&&<label className="field">لون الصورة
+        <select value={colors.includes(photo.color)?photo.color:''} onChange={e=>{
+          const color=e.target.value;
+          change(index,(items,i)=>items.map((item,n)=>i===n?{...item,color}:item));
+        }}><option value="">كل الألوان</option>{colors.map(color=><option key={color}>{color}</option>)}</select>
+      </label>}
+      <div className="gallery-actions">
+        {index===0?<small>الغلاف</small>:<button type="button" className="plain" onClick={()=>change(index,(items,i)=>[items[i],...items.filter((_,n)=>n!==i)])}>اجعلها الغلاف</button>}
+        <button type="button" className="plain" onClick={()=>change(index,(items,i)=>items.filter((_,n)=>n!==i))}>إزالة</button>
+      </div>
+    </div>)}</div>}
+    {gallery.length<MAX_PRODUCT_PHOTOS&&<>
+      <label className="field">ارفع صورًا<input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={upload}/></label>
+      <div className="gallery-url">
+        <label className="field">أو أضف رابط صورة<input type="text" inputMode="url" dir="ltr" placeholder="https://" value={url}
+          onChange={e=>setUrl(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addUrl();}}}/></label>
+        <button type="button" className="button secondary" onClick={addUrl} disabled={!url.trim()}>أضف الرابط</button>
+      </div>
+    </>}
+    {loading&&<p role="status">جارٍ تجهيز الصور…</p>}
+    <ErrorText>{error}</ErrorText>
+  </fieldset>;
+}
+
+function ProductEditor({id,reload,close}) {
+  const state=useData(id?'/seller/product?id='+id:null);
+  if (id && !state.data) return <><Busy error={state.error}/><button type="button" className="button secondary" onClick={close}>إلغاء</button></>;
+  return <ProductForm product={state.data?.product} reload={reload} close={close}/>;
+}
+
 function ProductForm({product,reload,close}) {
-  const [image,setImage]=useState(product?.image||'');
+  const [gallery,setGallery]=useState(product?.gallery ?? []);
+  const [colorText,setColorText]=useState(product?.colors.join('، ') ?? '');
+  const [loading,setLoading]=useState(false);
   const {error,pending,action}=useAction();
+  const colors=variants(colorText);
   function submit(e) {
     e.preventDefault();const data=values(e);
+    if (loading || pending) return;
     action(async()=>{
-      await api('/seller/product',{...data,image,id:product?.id,hidden:data.hidden==='on',published:data.published==='on'});
+      const photos=gallery.map(photo=>({...photo,color:colors.includes(photo.color)?photo.color:''}));
+      await api('/seller/product',{...data,gallery:photos,id:product?.id,hidden:data.hidden==='on',published:data.published==='on'});
       reload();close();
     });
   }
   return <section className="panel"><h2>{product?'تعديل المنتج':'أضف منتجًا'}</h2><form className="form" onSubmit={submit}>
     <label className="field">اسم المنتج<input name="name" defaultValue={product?.name} required maxLength={90}/></label>
     <div className="form-grid"><label className="field">الصنف<select name="category" defaultValue={product?.category||'fashion'}>{Object.entries(categories).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label><label className="field">السعر بالدينار الليبي<input name="price" type="number" step=".001" min="0" max="100000" defaultValue={product?product.price/1000:''} required/></label></div>
-    <PhotoField value={image} setValue={setImage}/>
-    <div className="form-grid"><label className="field">المقاسات، مفصولة بفواصل<input name="sizes" placeholder="S, M, L" defaultValue={product?.sizes.join(', ')}/></label><label className="field">الألوان، مفصولة بفواصل<input name="colors" placeholder="أخضر، أسود" defaultValue={product?.colors.join('، ')}/></label></div>
+    <div className="form-grid"><label className="field">المقاسات، مفصولة بفواصل<input name="sizes" placeholder="S, M, L" defaultValue={product?.sizes.join(', ')}/></label><label className="field">الألوان، مفصولة بفواصل<input name="colors" placeholder="أخضر، أسود" value={colorText} onChange={e=>setColorText(e.target.value)} maxLength={180}/></label></div>
+    <ProductGalleryField {...{gallery,setGallery,colors,loading,setLoading}}/>
     <label className="field">الوصف<textarea name="description" rows={3} maxLength={650} defaultValue={product?.description}/></label>
     <label className="check"><input name="published" type="checkbox" defaultChecked={product?Boolean(product.published):true}/>انشره في العرض الرئيسي والأقسام</label>
     <label className="check"><input name="hidden" type="checkbox" defaultChecked={Boolean(product?.hidden)}/>إخفاء المنتج من المتجر</label>
-    <ErrorText>{error}</ErrorText><div className="inline"><button className="button" disabled={pending}>احفظ المنتج</button><button type="button" className="button secondary" onClick={close}>إلغاء</button></div>
+    <ErrorText>{error}</ErrorText><div className="inline"><button className="button" disabled={pending||loading}>احفظ المنتج</button><button type="button" className="button secondary" onClick={close}>إلغاء</button></div>
   </form></section>;
 }
 function ShopForm({store,reload}) {
   const [logo,setLogo]=useState(store.logo);
+  const [storeName,setStoreName]=useState(store.name);
+  const [whatsapp,setWhatsapp]=useState(localPhone(store.whatsapp));
+  const [uploading,setUploading]=useState(false);
   const [accent,setAccent]=useState(store.accent);
   const [notice,setNotice]=useState('');
   const {error,pending,action}=useAction();
   function submit(e) {
     e.preventDefault();const data=values(e);
     setNotice('');
+    if (uploading || pending) return;
     action(async()=>{
       const delivery=Object.fromEntries(cities.map(city=>[city,data['city-'+city]]));
-      await api('/seller/store',{name:data.name,accent,story:data.story,logo,delivery,theme:data.theme});
+      await api('/seller/store',{name:data.name,accent,story:data.story,logo,delivery,theme:data.theme,whatsapp});
       setNotice('تم حفظ إعدادات المتجر.');
       reload();
     });
   }
   return <form className="panel form" onSubmit={submit}>
-    <h2>مظهر المتجر</h2>
-    <div className="form-grid"><label className="field">اسم المتجر<input name="name" defaultValue={store.name} required maxLength={65}/></label><label className="field">لون المتجر<input type="color" value={accent} onChange={e=>setAccent(e.target.value)}/></label></div>
+    <h2>هوية المتجر</h2>
+    <div className="store-brand-preview" style={{'--shop-accent':accent}}>
+      <span className="merchant-avatar">{logo?<img src={logo} alt="معاينة شعار المتجر"/>:<Package size={28}/>}</span>
+      <div><small>معاينة اسم المتجر وشعاره</small><strong>{storeName || 'اسم المتجر'}</strong></div>
+    </div>
+    <div className="form-grid"><label className="field">اسم المتجر<input name="name" value={storeName} onChange={e=>setStoreName(e.target.value)} required maxLength={65}/></label><label className="field">لون المتجر<input type="color" value={accent} onChange={e=>setAccent(e.target.value)}/></label></div>
     <label className="field">تصميم واجهة المتجر<select name="theme" defaultValue={store.theme}><option value="natural">طبيعي</option><option value="editorial">داكن</option><option value="minimal">هادئ</option></select></label>
     <label className="field">نبذة عن المتجر<textarea name="story" rows={3} maxLength={500} defaultValue={store.story}/></label>
-    <PhotoField value={logo} setValue={setLogo} label="شعار المتجر"/>
+    <PhotoField value={logo} setValue={setLogo} label="شعار المتجر" onBusy={setUploading}/>
+    <h2>تواصل الزبائن</h2>
+    <PhoneField name="whatsapp" label="رقم واتساب المتجر" value={whatsapp} onChange={setWhatsapp} required={false}/>
+    <p className="subtle">يظهر هذا الرقم للزبائن عند الضغط على زر التواصل. اتركه فارغًا لإخفاء الزر.</p>
     <h2>أسعار التوصيل</h2><p className="subtle">اترك الحقل فارغًا للمدن التي لا توصل إليها. اكتب 0 للتوصيل المجاني.</p>
     <div className="city-list">{cities.map(city=><label className="field" key={city}>{city}<input type="number" step=".001" min="0" max="10000" name={'city-'+city} defaultValue={store.delivery[city]!==undefined?store.delivery[city]/1000:''}/></label>)}</div>
-    <ErrorText>{error}</ErrorText>{notice&&<Notice>{notice}</Notice>}<button disabled={pending} className="button">احفظ الإعدادات</button>
+    <ErrorText>{error}</ErrorText>{notice&&<Notice>{notice}</Notice>}<button disabled={pending||uploading} className="button">احفظ الإعدادات</button>
   </form>;
 }
 export function Dashboard(props) {
@@ -234,13 +329,13 @@ export function Dashboard(props) {
       <button className="button secondary" onClick={()=>action(async()=>{await navigator.clipboard.writeText(new URL('/store/'+store.slug,window.location.origin).href);setCopied(true);})}><Clipboard size={16}/>{copied?'تم النسخ':'انسخ رابط المتجر'}</button>
       <button className="button" onClick={()=>{setEdit({});setTab('products');}}><Plus size={18}/>أضف منتجًا</button>
     </div>
-    <div className="segmented account-tabs">{[['orders','الطلبات',ShoppingBag],['products','المنتجات',Package],['store','التخصيص والتوصيل',Settings2]].map(([key,label,Icon])=><button key={key} className={key===tab?'selected':''} onClick={()=>{setTab(key);setEdit(null);data.reload();}}><Icon size={16}/>{label}</button>)}</div>
+    <div className="segmented account-tabs">{[['orders','الطلبات',ShoppingBag],['products','المنتجات',Package],['store','هوية المتجر والتوصيل',Settings2]].map(([key,label,Icon])=><button key={key} className={key===tab?'selected':''} onClick={()=>{setTab(key);setEdit(null);data.reload();}}><Icon size={16}/>{label}</button>)}</div>
     <ErrorText>{error}</ErrorText>
     {tab==='orders'&&<>
       <div className="section-head"><label className="field order-filter">الحالة<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">كل الطلبات</option>{statuses.map((s,i)=><option key={s} value={i}>{s}</option>)}</select></label><button className="button secondary" onClick={data.reload}><RefreshCw size={16}/>تحديث الطلبات</button></div>
       <OrderRows orders={orders.filter(o=>!filter||o.status===Number(filter))}>{o=>transition[o.status].length>0&&<label className="field">تغيير الحالة<select value={o.status} disabled={pending} onChange={e=>{const status=e.target.value;action(async()=>{await api('/seller/order',{id:o.id,status});data.reload();});}}><option value={o.status}>{statuses[o.status]}</option>{transition[o.status].map(i=><option key={i} value={i}>{statuses[i]}</option>)}</select></label>}</OrderRows>
     </>}
-    {tab==='products'&&(edit?<ProductForm key={edit.product?.id||'new'} product={edit.product} reload={data.reload} close={()=>setEdit(null)}/>:products.length?<div className="dashboard-products">{products.map(p=><article className="panel" key={p.id}>{p.image?<img src={p.image} alt=""/>:<Package/>}<div><h3>{p.name}</h3><p>{formatPrice(p.price)} · {p.hidden?'مخفي':p.published?'منشور في السوق':'في المتجر فقط'}</p></div><button className="button secondary" onClick={()=>setEdit({product:p})}>تعديل</button></article>)}</div>:<Empty>أضف منتجك الأول ليظهر في صفحة متجرك.</Empty>)}
+    {tab==='products'&&(edit?<ProductEditor key={edit.id||'new'} id={edit.id} reload={data.reload} close={()=>setEdit(null)}/>:products.length?<div className="dashboard-products">{products.map(p=><article className="panel" key={p.id}>{p.image?<img src={p.image} alt=""/>:<Package/>}<div><h3>{p.name}</h3><p>{formatPrice(p.price)} · {p.hidden?'مخفي':p.published?'منشور في السوق':'في المتجر فقط'}</p></div><button className="button secondary" onClick={()=>setEdit({id:p.id})}>تعديل</button></article>)}</div>:<Empty>أضف منتجك الأول ليظهر في صفحة متجرك.</Empty>)}
     {tab==='store'&&<ShopForm store={store} reload={data.reload}/>}
   </div>;
 }

@@ -1,6 +1,8 @@
 import { createHash, createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { categories, cities, demoStores } from './catalog.mjs';
 import { demoOnly, initialize, openDatabase } from './database.mjs';
+import { MAX_PHOTO_LENGTH, MAX_PRODUCT_PHOTOS, variants } from './product-options.mjs';
+import { asciiDigits, localPhone, validLocalPhone } from './phone.mjs';
 
 let database;
 let ready;
@@ -22,11 +24,11 @@ const all = (sql,...args) => database.all(sql,...args);
 export class HttpError extends Error { constructor(status,message) { super(message); this.status=status; } }
 const fail = (status,message) => { throw new HttpError(status,message); };
 const clean = (value, limit=100) => String(value ?? '').trim().slice(0,limit);
-const digits = value => String(value ?? '').replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16)).replace(/[^0-9]/g,'');
 function phoneNumber(value) {
-  const n = digits(value).replace(/^00218|^218|^0/, '');
-  if (!/^9\d{8}$/.test(n)) fail(400,'أدخل رقم هاتف ليبي صحيحًا.');
-  return '218'+n;
+  const raw=asciiDigits(value);
+  const phone=localPhone(raw);
+  if (!/^\+?[0-9\s().-]+$/.test(raw.trim()) || !validLocalPhone(phone)) fail(400,'أدخل رقم الشبكة (رقمان) ثم رقم المشترك (7 أرقام).');
+  return '218'+phone;
 }
 const sha = value => createHash('sha256').update(value).digest('hex');
 const hashPassword = (password,salt=randomBytes(16).toString('hex')) => salt+':'+scryptSync(password,salt,64).toString('hex');
@@ -64,17 +66,39 @@ async function startSession(res,account) {
 const sellerStore = a => one('SELECT * FROM @stores WHERE owner=?',requireRole(a,'seller').id);
 function storeView(store) {
   const display=store.display ?? demoStores.find(s=>s.slug===store.slug)?.display ?? store.name;
-  const {slug,name,accent,story,logo,featured,delivery,theme} = store;
-  return {slug,name,accent,story,logo,featured,theme,delivery:JSON.parse(delivery),display};
+  const {slug,name,accent,story,logo,featured,delivery,theme,whatsapp} = store;
+  return {slug,name,accent,story,logo,featured,theme,delivery:JSON.parse(delivery),display,contactUrl:whatsapp?'https://wa.me/'+whatsapp:null};
 }
-const productView = p => ({...p,sizes:JSON.parse(p.sizes),colors:JSON.parse(p.colors)});
-const storeProducts = async (slug,admin=false) => (await all('SELECT * FROM @products WHERE store=?'+(admin?'':' AND hidden=0')+' ORDER BY id DESC',slug)).map(productView);
+const productSummary='p.id,p.store,p.name,p.category,p.price,p.image,p.sizes,p.colors,p.description,p.hidden,p.published';
+function productView(row) {
+  const {gallery,...product}=row;
+  const summary={...product,sizes:JSON.parse(row.sizes),colors:JSON.parse(row.colors)};
+  if (gallery===undefined) return summary;
+  const photos=JSON.parse(gallery);
+  if (product.image && photos[0]?.src!==product.image) {
+    photos.unshift(photos.find(item=>item.src===product.image) ?? {src:product.image,color:''});
+  }
+  const unique=[...new Map(photos.map(item=>[item.src,item])).values()];
+  return {...summary,gallery:unique.slice(0,MAX_PRODUCT_PHOTOS)};
+}
+const storeProducts = async (slug,admin=false) => (await all('SELECT '+productSummary+' FROM @products p WHERE p.store=?'+(admin?'':' AND p.hidden=0')+' ORDER BY p.id DESC',slug)).map(productView);
+function productId(value) {
+  const id=Number(value);
+  if (!Number.isSafeInteger(id) || id<1 || id>2147483647) fail(400,'معرّف المنتج غير صالح.');
+  return id;
+}
+async function storeProduct(store,id,admin=false) {
+  const row=await one('SELECT * FROM @products WHERE id=? AND store=?'+(admin?'':' AND hidden=0'),productId(id),store);
+  if (!row) fail(404,'المنتج غير موجود.');
+  return productView(row);
+}
 const storesWithDisplay = 'SELECT s.*,a.display FROM @stores s LEFT JOIN @accounts a ON a.id=s.owner';
 const listOrders = (column,key) => all(`SELECT * FROM @orders WHERE ${column}=? ORDER BY created DESC`,key);
 const has = (obj,key) => Object.hasOwn(obj,key);
 function photo(value) {
   if (!value) return '';
-  if (/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(value) && value.length<=280000) return value;
+  if (typeof value!=='string') fail(400,'الصورة غير صالحة.');
+  if (/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(value) && value.length<=MAX_PHOTO_LENGTH) return value;
   if (/^\/media\/[a-z]+\.jpg$/.test(value)) return value;
   try { const url=new URL(value); if (url.protocol==='https:' && !url.username && !url.password && value.length<=600) return url.href; } catch {}
   fail(400,'الصورة غير صالحة. استخدم صورة صغيرة أو رابط HTTPS.');
@@ -84,14 +108,27 @@ function money(value, max=100000) {
   if (value==='' || value==null || !Number.isFinite(n) || n<0 || n>max) fail(400,'تحقق من قيمة السعر.');
   return Math.round(n*1000);
 }
-const variants = value => [...new Set(clean(value,180).split(/[,،]/).map(s=>s.trim()).filter(Boolean))].slice(0,12);
-async function body(req) {
+function productGallery(value,colors) {
+  if (!Array.isArray(value) || value.length>MAX_PRODUCT_PHOTOS) fail(400,'أضف حتى 6 صور للمنتج.');
+  const sources=new Set();
+  const gallery=[];
+  for (const item of value) {
+    const src=photo(item?.src);
+    const color=clean(item?.color,180);
+    if (!src || sources.has(src)) fail(400,'تأكد من صحة الصور وعدم تكرارها.');
+    if (color && !colors.includes(color)) fail(400,'اختر لكل صورة لونًا من ألوان المنتج.');
+    sources.add(src);
+    gallery.push({src,color});
+  }
+  return gallery;
+}
+async function body(req,maxLength=350000) {
   if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) fail(415,'صيغة الطلب غير مدعومة.');
   let length = 0;
   const chunks = [];
   for await (const chunk of req) {
     length+=chunk.length;
-    if (length>350000) fail(413,'الملف كبير جدًا.');
+    if (length>maxLength) fail(413,'الملف كبير جدًا.');
     chunks.push(chunk);
   }
   try {
@@ -161,7 +198,7 @@ async function reset(data,action,ip,defer) {
     return {accepted:true};
   }
   const password=passwordValue(data.password);
-  const code=digits(data.code);
+  const code=asciiDigits(data.code).trim();
   const invalidCode=()=>fail(400,'الرمز غير صالح أو انتهت صلاحيته.');
   if (!/^\d{6}$/.test(code) || !a) invalidCode();
   const attempt=await one(`UPDATE @resets SET attempts=attempts+1
@@ -186,10 +223,11 @@ async function api(req,res,path,defer) {
   const ip=(process.env.VERCEL==='1' && req.headers['x-vercel-forwarded-for']) || req.socket?.remoteAddress || '';
 
   if (req.method==='GET') {
+    const params=new URL(req.url,'http://localhost').searchParams;
     if (path==='/api/session') return {account:await publicAccount(account)};
     if (path==='/api/catalog') {
       const shops=(await all(storesWithDisplay+' WHERE s.slug IN(SELECT store FROM @products WHERE hidden=0 AND published=1)')).map(storeView);
-      const products=(await all(`SELECT p.* FROM @products p JOIN @stores s ON p.store=s.slug WHERE p.published=1 AND p.hidden=0
+      const products=(await all(`SELECT ${productSummary} FROM @products p JOIN @stores s ON p.store=s.slug WHERE p.published=1 AND p.hidden=0
         ORDER BY s.featured DESC,(SELECT COUNT(*) FROM @orders o WHERE o.product=p.id AND o.status IN (1,2,3)) DESC,p.id DESC`)).map(productView);
       return {shops,products};
     }
@@ -197,20 +235,25 @@ async function api(req,res,path,defer) {
     if (member) {
       const store=await one(storesWithDisplay+' WHERE s.slug=?',member[1]);
       if (!store) fail(404,'حساب التاجر غير موجود.');
+      if (params.has('product')) return {store:storeView(store),product:await storeProduct(store.slug,params.get('product'))};
       return {store:storeView(store),products:await storeProducts(store.slug),following:account?.role==='buyer' && Boolean(await one('SELECT 1 FROM @follows WHERE buyer=? AND merchant=?',account.id,store.slug))};
     }
     if (path==='/api/buyer') {
       const buyer=requireRole(account,'buyer');
       return {orders:await listOrders('buyer',buyer.id),follows:(await all(storesWithDisplay+' JOIN @follows f ON f.merchant=s.slug WHERE f.buyer=?',buyer.id)).map(storeView)};
     }
+    if (path==='/api/seller/product') {
+      const store=await sellerStore(account);
+      return {product:await storeProduct(store.slug,params.get('id'),true)};
+    }
     if (path==='/api/seller') {
       const store=await sellerStore(account);
-      return {store:storeView({...store,display:account.display}),products:await storeProducts(store.slug,true),orders:await listOrders('store',store.slug)};
+      return {store:{...storeView({...store,display:account.display}),whatsapp:store.whatsapp},products:await storeProducts(store.slug,true),orders:await listOrders('store',store.slug)};
     }
     fail(404,'الصفحة غير موجودة.');
   }
   if (req.method!=='POST') fail(405,'طريقة الطلب غير مدعومة.');
-  const data=await body(req);
+  const data=await body(req,path==='/api/seller/product'?1800000:350000);
   if (path==='/api/signup' || path==='/api/login') {
     await limit('auth:'+ip,40,600000);
     const role=roleValue(data.role);
@@ -269,7 +312,7 @@ async function api(req,res,path,defer) {
     const name=clean(data.name,65);
     const city=clean(data.city,45);
     const size=clean(data.size,50);
-    const color=clean(data.color,50);
+    const color=clean(data.color,180);
     const v=productView(p);
     if (!name || !has(shipping,city) || (v.sizes.length && !v.sizes.includes(size)) || (v.colors.length && !v.colors.includes(color))) fail(400,'أكمل الاسم والمدينة وخيارات المنتج.');
     if (!owner) fail(409,'هذا المنتج للعرض التجريبي.');
@@ -280,7 +323,7 @@ async function api(req,res,path,defer) {
       ON CONFLICT(checkout) DO UPDATE SET checkout=excluded.checkout RETURNING id,price,delivery`,
     randomBytes(6).toString('hex').toUpperCase(),p.store,p.id,buyer,p.name,name,city,size,color,p.price,shipping[city],Date.now(),checkout);
     const message=[`مرحبًا، أريد تأكيد الطلب #${id}`,p.name,size&&'المقاس '+size,color&&'اللون '+color,'الاسم '+name,'المدينة '+city,`سعر المنتج ${price/1000} د.ل`,`التوصيل ${delivery/1000} د.ل`,`الإجمالي ${(price+delivery)/1000} د.ل`].filter(Boolean).join('\n');
-    return {id,url:'https://wa.me/'+owner.phone+'?text='+encodeURIComponent(message)};
+    return {id,url:'https://wa.me/'+(store.whatsapp||owner.phone)+'?text='+encodeURIComponent(message)};
   }
   if (path==='/api/seller/store') {
     const store=await sellerStore(account);
@@ -289,17 +332,26 @@ async function api(req,res,path,defer) {
     const theme=['natural','editorial','minimal'].includes(data.theme)?data.theme:store.theme;
     const shipping={};
     for (const city of cities) if (data.delivery?.[city]!=='' && data.delivery?.[city]!=null) shipping[city]=money(data.delivery[city],10000);
-    await run('UPDATE @stores SET name=?,accent=?,story=?,logo=?,delivery=?,theme=? WHERE slug=?',name,data.accent,clean(data.story,500),photo(data.logo),JSON.stringify(shipping),theme,store.slug);
+    const whatsapp=has(data,'whatsapp')?(clean(data.whatsapp)?phoneNumber(data.whatsapp):''):store.whatsapp;
+    await run('UPDATE @stores SET name=?,accent=?,story=?,logo=?,delivery=?,theme=?,whatsapp=? WHERE slug=?',name,data.accent,clean(data.story,500),photo(data.logo),JSON.stringify(shipping),theme,whatsapp,store.slug);
     return {ok:true};
   }
   if (path==='/api/seller/product') {
     const store=await sellerStore(account);
     const name=clean(data.name,90);
     if (!name || !has(categories,data.category)) fail(400,'أكمل اسم المنتج والصنف.');
-    const values=[name,data.category,money(data.price),photo(data.image),JSON.stringify(variants(data.sizes)),JSON.stringify(variants(data.colors)),clean(data.description,650),Number(Boolean(data.hidden)),Number(Boolean(data.published))];
+    const colors=variants(data.colors);
+    const hasGallery=has(data,'gallery');
+    const gallery=hasGallery?productGallery(data.gallery,colors):[];
+    const image=hasGallery?gallery[0]?.src ?? '':photo(data.image);
+    const values=[name,data.category,money(data.price),image,JSON.stringify(variants(data.sizes)),JSON.stringify(colors),clean(data.description,650),Number(Boolean(data.hidden)),Number(Boolean(data.published))];
     if (data.id) {
-      if (!(await run('UPDATE @products SET name=?,category=?,price=?,image=?,sizes=?,colors=?,description=?,hidden=?,published=? WHERE id=? AND store=?',...values,Number(data.id),store.slug)).changes) fail(404,'المنتج غير موجود.');
-    } else await run('INSERT INTO @products(store,name,category,price,image,sizes,colors,description,hidden,published) VALUES(?,?,?,?,?,?,?,?,?,?)',store.slug,...values);
+      const galleryAssignment=hasGallery?',gallery=?':'';
+      if (hasGallery) values.push(JSON.stringify(gallery));
+      if (!(await run('UPDATE @products SET name=?,category=?,price=?,image=?,sizes=?,colors=?,description=?,hidden=?,published=?'+galleryAssignment+' WHERE id=? AND store=?',...values,productId(data.id),store.slug)).changes) fail(404,'المنتج غير موجود.');
+    } else {
+      await run('INSERT INTO @products(store,name,category,price,image,sizes,colors,description,hidden,published,gallery) VALUES(?,?,?,?,?,?,?,?,?,?,?)',store.slug,...values,JSON.stringify(gallery));
+    }
     return {ok:true};
   }
   if (path==='/api/seller/order') {

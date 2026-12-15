@@ -40,11 +40,35 @@ function animateOffer(outgoing,incoming,direction) {
   return {finished:wipe.finished,cancel:()=>[wipe,...motion].forEach(animation=>animation.cancel())};
 }
 
-function OfferSlide({product,previous=false}) {
-  return <div className={'offer-slide tone-'+product.category} data-previous={previous || undefined} aria-hidden={previous || undefined}>
+function readTint(image) {
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=12;
+  const context=canvas.getContext('2d',{willReadFrequently:true});
+  if (!context) return;
+  try {
+    context.drawImage(image,0,0,12,12);
+    const {data}=context.getImageData(0,0,12,12);
+    const color=[0,0,0];
+    let weight=0;
+    for (let i=0;i<data.length;i+=4) {
+      if (data[i+3]<128) continue;
+      const max=Math.max(data[i],data[i+1],data[i+2]);
+      const min=Math.min(data[i],data[i+1],data[i+2]);
+      if (max<27 || min>237) continue;
+      const contribution=1+(max-min)/70;
+      for (let k=0;k<3;k++) color[k]+=data[i+k]*contribution;
+      weight+=contribution;
+    }
+    if (weight) return 'rgb('+color.map(channel=>Math.round(channel/weight)).join(' ')+')';
+  } catch { /* Cross-origin images keep their category color. */ }
+}
+
+function OfferSlide({product,previous=false,tint,onTint}) {
+  return <div className={'offer-slide tone-'+product.category} data-previous={previous || undefined} aria-hidden={previous || undefined}
+    style={{'--product-tint':tint ?? 'var(--offer-category)'}}>
     <div className="offer-slide-word" aria-hidden="true">{offerWords[product.category]}</div>
     <div className="offer-slide-image">
-      {product.image?<img src={product.image} alt="" decoding="async" />:<ShoppingBag size={40} strokeWidth={1.4}/>}
+      {product.image?<img src={product.image} alt="" decoding="async" onLoad={e=>onTint(product.id,readTint(e.currentTarget))} />:<ShoppingBag size={40} strokeWidth={1.4}/>}
     </div>
     <div className="offer-slide-info">
       <div><strong>{product.name}</strong><span>{formatPrice(product.price)}</span></div>
@@ -62,6 +86,10 @@ function OffersCarousel({picks,Link}) {
   const queuedScroll=useRef(0);
   const suppressClick=useRef(false);
   const [slide,setSlide]=useState({index:0});
+  const [tints,setTints]=useState({});
+  function applyTint(id,tint) {
+    if (tint) setTints(previous=>previous[id]===tint?previous:{...previous,[id]:tint});
+  }
   const product=picks[slide.index];
   const animating=slide.previous!==undefined;
   const prefersStill=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -162,7 +190,8 @@ function OffersCarousel({picks,Link}) {
     move(slide.index+direction,direction);
   }
 
-  return <>
+  return <aside className={'offers tone-'+product.category} aria-labelledby="offers-title"
+    style={tints[product.id]?{'--product-tint':tints[product.id]}:undefined}>
     <div className="offers-head">
       <h2 id="offers-title">اختيارات رونق</h2>
       {picks.length>1&&<div className="offers-controls">
@@ -177,8 +206,8 @@ function OffersCarousel({picks,Link}) {
       <Link className="offer-stage-link" to={'/product/'+product.id+'?store='+encodeURIComponent(product.store)}
         aria-label={'عرض '+product.name} onKeyDown={onKeyDown}
         onClick={event=>{if (animating || (event.detail && suppressClick.current)) event.preventDefault();suppressClick.current=false;}}>
-        <OfferSlide key={product.id} product={product}/>
-        {animating&&<OfferSlide key={picks[slide.previous].id} product={picks[slide.previous]} previous/>}
+        <OfferSlide key={product.id} product={product} tint={tints[product.id]} onTint={applyTint}/>
+        {animating&&<OfferSlide key={picks[slide.previous].id} product={picks[slide.previous]} tint={tints[picks[slide.previous].id]} onTint={applyTint} previous/>}
       </Link>
     </div>
     <ul className="offers-scroll" ref={rail} id="runaq-offers" onScroll={onScroll}>
@@ -190,7 +219,7 @@ function OffersCarousel({picks,Link}) {
         </button>
       </li>)}
     </ul>
-  </>;
+  </aside>;
 }
 
 export function ProductOffers({data,Link}) {
@@ -200,10 +229,9 @@ export function ProductOffers({data,Link}) {
     if (!priority.has(product.category)) priority.set(product.category,product);
   }
   const picks=[...priority.values(),...available.filter(p=>priority.get(p.category)?.id!==p.id)].slice(0,8);
+  if (picks.length) return <OffersCarousel key={picks.map(p=>p.id).join(',')} {...{picks,Link}}/>;
   return <aside className="offers" aria-labelledby="offers-title">
-    {picks.length?<OffersCarousel key={picks.map(p=>p.id).join(',')} {...{picks,Link}}/>:<>
-      <div className="offers-head"><h2 id="offers-title">اختيارات رونق</h2></div>
-      <Link to="/catalog" className="offers-empty text-link">تصفّح المنتجات <ArrowLeft size={16}/></Link>
-    </>}
+    <div className="offers-head"><h2 id="offers-title">اختيارات رونق</h2></div>
+    <Link to="/catalog" className="offers-empty text-link">تصفّح المنتجات <ArrowLeft size={16}/></Link>
   </aside>;
 }
