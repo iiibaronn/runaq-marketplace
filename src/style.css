@@ -166,10 +166,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .offers-empty{align-self:start;margin:5px 14px 14px}
 @supports (animation-timeline:view()) {
  @media (prefers-reduced-motion:no-preference) {
+  .hero{view-timeline:--welcome-scroll block}
   .campaign-media img,.campaign-media video{
    animation:welcome-depth linear both;
-   animation-timeline:view();
-   animation-range:exit 0% exit 100%;
+   animation-timeline:--welcome-scroll;
+   animation-range:exit 0% exit 75%;
   }
   @keyframes welcome-depth{
    from{transform:scale(1.025)}
