@@ -9,6 +9,7 @@ export function Brand() {
 }
 export async function api(path,data) {
   const r = await fetch('/api'+path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  if (!r.headers.get('content-type')?.includes('application/json')) throw new Error('خدمة رونق لا تستجيب حاليًا. حاول مجددًا.');
   const result = await r.json();
   if (!r.ok) throw new Error(result.error || 'حدث خطأ. حاول مجددًا.');
   return result;
