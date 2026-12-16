@@ -45,7 +45,7 @@ export function Auth({params,setAccount,go,Link}) {
   function submit(e) {
     e.preventDefault();const data=values(e);
     action(async()=>{
-      const r=await api('/'+mode,{...data,role});
+      const r=await api('/'+mode,{...data,role,remember:signup||data.remember==='on'});
       setAccount(r.account);
       go(next);
     });
@@ -58,6 +58,7 @@ export function Auth({params,setAccount,go,Link}) {
       <PhoneField value={phone} onChange={setPhone}/>
       <PasswordField newPassword={signup}/>
       {!signup&&<Link className="text-link forgot-password" to={'/reset-password?role='+role+suffix}>نسيت كلمة المرور؟</Link>}
+      {!signup&&<label className="check"><input type="checkbox" name="remember" defaultChecked/>ابقني مسجّل الدخول على هذا الجهاز</label>}
       <ErrorText>{error}</ErrorText>
       <button className="button" disabled={pending}>{pending?'لحظة…':signup?'إنشاء الحساب':'دخول'}<ArrowLeft size={17}/></button>
       <Link className="text-link" to={'/auth?role='+role+'&mode='+(signup?'login':'signup')+suffix}>{signup?'عندك حساب؟ سجّل الدخول':'أول مرة؟ أنشئ حسابك'}</Link>
@@ -132,16 +133,29 @@ export function Account(props) {
     </>}
   </div>;
 }
-async function encodePhoto(file) {
+function validatePhoto(file) {
   if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('اختر صورة JPG أو PNG أو WEBP.');
   if (file.size>15*1024*1024) throw new Error('اختر صورة أصغر من 15 ميغابايت.');
+}
+async function encodePhoto(file,position) {
+  validatePhoto(file);
   const bitmap=await createImageBitmap(file);
   const canvas=document.createElement('canvas');
-  const ratio=Math.min(1,650/Math.max(bitmap.width,bitmap.height));
-  canvas.width=Math.max(1,Math.round(bitmap.width*ratio));
-  canvas.height=Math.max(1,Math.round(bitmap.height*ratio));
-  canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
-  bitmap.close();
+  try {
+    const {width,height}=bitmap;
+    const side=Math.min(width,height);
+    const crop=position!==undefined;
+    const sourceWidth=crop?side:width;
+    const sourceHeight=crop?side:height;
+    const scale=Math.min(1,650/Math.max(sourceWidth,sourceHeight));
+    canvas.width=Math.max(1,Math.round(sourceWidth*scale));
+    canvas.height=Math.max(1,Math.round(sourceHeight*scale));
+    const offset=(position ?? 0)/100;
+    canvas.getContext('2d').drawImage(bitmap,(width-sourceWidth)*offset,(height-sourceHeight)*offset,
+      sourceWidth,sourceHeight,0,0,canvas.width,canvas.height);
+  } finally {
+    bitmap.close();
+  }
   const encoded=canvas.toDataURL('image/webp',.74);
   if (encoded.length>MAX_PHOTO_LENGTH) throw new Error('الصورة كبيرة. جرّب صورة أصغر.');
   return encoded;
@@ -169,28 +183,76 @@ function PhotoField({value,setValue,label,onBusy}) {
   </div>;
 }
 
-function ProductGalleryField({gallery,setGallery,colors,loading,setLoading}) {
+function PhotoCrop({file,remaining,onConfirm,onSkip}) {
+  const [preview,setPreview]=useState('');
+  const [shape,setShape]=useState(null);
+  const [position,setPosition]=useState(50);
+  const [pending,setPending]=useState(false);
+  const [error,setError]=useState('');
+  useEffect(()=>{
+    const source=URL.createObjectURL(file);
+    setPreview(source);
+    return ()=>URL.revokeObjectURL(source);
+  },[file]);
+  async function confirm() {
+    setPending(true);
+    setError('');
+    try {onConfirm(await encodePhoto(file,position));}
+    catch {setError('تعذّر تجهيز الصورة. جرّب صورة أخرى.');}
+    finally {setPending(false);}
+  }
+  const vertical=shape==='vertical';
+  const positions=vertical?['أعلى','منتصف','أسفل']:['يسار','منتصف','يمين'];
+  return <div className="photo-crop" role="group" aria-label="اقتصاص صورة المنتج">
+    <div><strong>اضبط الصورة قبل إضافتها</strong>{remaining>1&&<small className="subtle"> · {remaining} صور بانتظار المعاينة</small>}</div>
+    <div className="photo-crop-preview">{preview&&<img src={preview} alt="معاينة الصورة المربعة"
+      style={{objectPosition:vertical?`50% ${position}%`:`${position}% 50%`}}
+      onLoad={({currentTarget:img})=>setShape(img.naturalWidth===img.naturalHeight?'square':img.naturalWidth<img.naturalHeight?'vertical':'horizontal')}
+      onError={()=>setError('تعذّر فتح الصورة. اختر صورة أخرى.')}/>}</div>
+    {shape&&shape!=='square'&&<>
+      <div className="photo-crop-positions" dir={vertical?'rtl':'ltr'}>
+        {positions.map((label,index)=><button key={label} type="button" className="button secondary"
+          aria-pressed={position===index*50} disabled={pending} onClick={()=>setPosition(index*50)}>{label}</button>)}
+      </div>
+      <label className="field">ضبط موضع الصورة
+        <input type="range" dir="ltr" min="0" max="100" value={position} disabled={pending}
+          onChange={e=>setPosition(e.target.valueAsNumber)}/>
+      </label>
+    </>}
+    <ErrorText>{error}</ErrorText>
+    <div className="inline">
+      <button type="button" className="button" onClick={confirm} disabled={pending||!shape}>اعتمد القص</button>
+      <button type="button" className="button secondary" onClick={onSkip} disabled={pending}>تخطّ الصورة</button>
+    </div>
+  </div>;
+}
+
+function ProductGalleryField({gallery,setGallery,colors,setLoading,pending}) {
   const [error,setError]=useState('');
   const [url,setUrl]=useState('');
+  const [files,setFiles]=useState([]);
   function appendPhotos(sources) {
     setGallery(previous=>{
       const unique=[...new Set(sources)].filter(src=>!previous.some(photo=>photo.src===src));
       return [...previous,...unique.map(src=>({src,color:''}))].slice(0,MAX_PRODUCT_PHOTOS);
     });
   }
-  async function upload(e) {
+  function upload(e) {
     const files=Array.from(e.target.files);
     e.target.value='';
     if (!files.length) return;
     setError('');
     if (files.length+gallery.length>MAX_PRODUCT_PHOTOS) {setError('أضف حتى 6 صور للمنتج.');return;}
-    setLoading(true);
     try {
-      const sources=[];
-      for (const file of files) sources.push(await encodePhoto(file));
-      appendPhotos(sources);
+      files.forEach(validatePhoto);
+      setFiles(files);
+      setLoading(true);
     } catch(e) {setError(e.message);}
-    finally {setLoading(false);}
+  }
+  function nextPhoto(source) {
+    if (source) appendPhotos([source]);
+    setFiles(files.slice(1));
+    if (files.length===1) setLoading(false);
   }
   function addUrl() {
     setError('');
@@ -203,7 +265,7 @@ function ProductGalleryField({gallery,setGallery,colors,loading,setLoading}) {
     } catch {setError('أدخل رابط صورة يبدأ بـ https://.');}
   }
   const change=(index,alter)=>setGallery(items=>alter(items,index));
-  return <fieldset className="gallery-field" disabled={loading}>
+  return <fieldset className="gallery-field" disabled={pending}>
     <legend>صور المنتج</legend>
     <p className="subtle">أضف حتى 6 صور. الصورة الأولى هي الغلاف، ويمكن ربط كل صورة بلون.</p>
     {gallery.length>0&&<div className="gallery-editor">{gallery.map((photo,index)=><div className="gallery-entry" key={photo.src}>
@@ -219,7 +281,7 @@ function ProductGalleryField({gallery,setGallery,colors,loading,setLoading}) {
         <button type="button" className="plain" onClick={()=>change(index,(items,i)=>items.filter((_,n)=>n!==i))}>إزالة</button>
       </div>
     </div>)}</div>}
-    {gallery.length<MAX_PRODUCT_PHOTOS&&<>
+    {files.length>0?<PhotoCrop key={files.length} file={files[0]} remaining={files.length} onConfirm={nextPhoto} onSkip={()=>nextPhoto()}/>:gallery.length<MAX_PRODUCT_PHOTOS&&<>
       <label className="field">ارفع صورًا<input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={upload}/></label>
       <div className="gallery-url">
         <label className="field">أو أضف رابط صورة<input type="text" inputMode="url" dir="ltr" placeholder="https://" value={url}
@@ -227,7 +289,6 @@ function ProductGalleryField({gallery,setGallery,colors,loading,setLoading}) {
         <button type="button" className="button secondary" onClick={addUrl} disabled={!url.trim()}>أضف الرابط</button>
       </div>
     </>}
-    {loading&&<p role="status">جارٍ تجهيز الصور…</p>}
     <ErrorText>{error}</ErrorText>
   </fieldset>;
 }
@@ -257,7 +318,7 @@ function ProductForm({product,reload,close}) {
     <label className="field">اسم المنتج<input name="name" defaultValue={product?.name} required maxLength={90}/></label>
     <div className="form-grid"><label className="field">الصنف<select name="category" defaultValue={product?.category||'fashion'}>{Object.entries(categories).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label><label className="field">السعر بالدينار الليبي<input name="price" type="number" step=".001" min="0" max="100000" defaultValue={product?product.price/1000:''} required/></label></div>
     <div className="form-grid"><label className="field">المقاسات، مفصولة بفواصل<input name="sizes" placeholder="S, M, L" defaultValue={product?.sizes.join(', ')}/></label><label className="field">الألوان، مفصولة بفواصل<input name="colors" placeholder="أخضر، أسود" value={colorText} onChange={e=>setColorText(e.target.value)} maxLength={180}/></label></div>
-    <ProductGalleryField {...{gallery,setGallery,colors,loading,setLoading}}/>
+    <ProductGalleryField {...{gallery,setGallery,colors,setLoading,pending}}/>
     <label className="field">الوصف<textarea name="description" rows={3} maxLength={650} defaultValue={product?.description}/></label>
     <label className="check"><input name="published" type="checkbox" defaultChecked={product?Boolean(product.published):true}/>انشره في العرض الرئيسي والأقسام</label>
     <label className="check"><input name="hidden" type="checkbox" defaultChecked={Boolean(product?.hidden)}/>إخفاء المنتج من المتجر</label>
@@ -271,18 +332,21 @@ function ShopForm({store,reload}) {
   const [uploading,setUploading]=useState(false);
   const [accent,setAccent]=useState(store.accent);
   const [notice,setNotice]=useState('');
+  const [saveAtTop,setSaveAtTop]=useState(false);
   const {error,pending,action}=useAction();
   function submit(e) {
     e.preventDefault();const data=values(e);
-    setNotice('');
     if (uploading || pending) return;
+    setNotice('');
+    setSaveAtTop(e.nativeEvent.submitter?.value==='delivery');
     action(async()=>{
       const delivery=Object.fromEntries(cities.map(city=>[city,data['city-'+city]]));
       await api('/seller/store',{name:data.name,accent,story:data.story,logo,delivery,theme:data.theme,whatsapp});
-      setNotice('تم حفظ إعدادات المتجر.');
+      setNotice('تم حفظ إعدادات متجرك، بما فيها رقم واتساب وأسعار التوصيل.');
       reload();
     });
   }
+  const feedback=<><ErrorText>{error}</ErrorText>{notice&&<Notice>{notice}</Notice>}</>;
   return <form className="panel form" onSubmit={submit}>
     <h2>هوية المتجر</h2>
     <div className="store-brand-preview" style={{'--shop-accent':accent}}>
@@ -296,9 +360,12 @@ function ShopForm({store,reload}) {
     <h2>استقبال الطلبات</h2>
     <PhoneField name="whatsapp" label="رقم واتساب لاستقبال الطلبات" value={whatsapp} onChange={setWhatsapp} required={false}/>
     <p className="subtle">تُفتح رسائل الطلبات الجاهزة على هذا الرقم. إذا تركته فارغًا، تُفتح على رقم تسجيل التاجر.</p>
-    <h2>أسعار التوصيل</h2><p className="subtle">اكتب 0 للتوصيل المجاني. إذا تركت كل المدن فارغة، يتفق الزبون معك على التوصيل عبر واتساب.</p>
+    <h2>أسعار التوصيل</h2><p className="subtle">تُستخدم الأسعار المحفوظة ورقم واتساب تلقائيًا مع كل منتجاتك. اكتب 0 للتوصيل المجاني. إذا تركت كل المدن فارغة، يتفق الزبون معك على التوصيل عبر واتساب.</p>
+    <button type="submit" value="delivery" disabled={pending||uploading} className="button">{pending&&saveAtTop?'جارٍ الحفظ…':'احفظ رقم واتساب وأسعار التوصيل'}</button>
+    {saveAtTop&&feedback}
     <div className="city-list">{cities.map(city=><label className="field" key={city}>{city}<input type="number" step=".001" min="0" max="10000" name={'city-'+city} defaultValue={store.delivery[city]!==undefined?store.delivery[city]/1000:''}/></label>)}</div>
-    <ErrorText>{error}</ErrorText>{notice&&<Notice>{notice}</Notice>}<button disabled={pending||uploading} className="button">احفظ الإعدادات</button>
+    {!saveAtTop&&feedback}
+    <button disabled={pending||uploading} className="button">{pending&&!saveAtTop?'جارٍ الحفظ…':'احفظ الإعدادات'}</button>
   </form>;
 }
 export function Dashboard(props) {

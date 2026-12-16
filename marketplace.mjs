@@ -53,15 +53,16 @@ function requireRole(account,role) {
   return account;
 }
 const secureCookie = process.env.VERCEL==='1' || process.env.RUNAQ_SECURE_COOKIE==='1' ? '; Secure' : '';
-async function startSession(res,account) {
+async function startSession(res,account,remember) {
   const token = randomBytes(32).toString('hex');
-  const age = 60*60*24*14;
+  const age = 60*60*(remember?24*90:12);
   const [,session]=await database.batch([
     ['DELETE FROM @sessions WHERE expires<=?',Date.now()],
     ['INSERT INTO @sessions SELECT ?,id,? FROM @accounts WHERE id=? AND password=?',sha(token),Date.now()+age*1000,account.id,account.password],
   ]);
   if (!session.rowsAffected) fail(401,'أعد تسجيل الدخول.');
-  res.setHeader('Set-Cookie',`runaq=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secureCookie}`);
+  const persistence=remember?`; Max-Age=${age}`:'';
+  res.setHeader('Set-Cookie',`runaq=${token}; Path=/; HttpOnly; SameSite=Lax${persistence}${secureCookie}`);
 }
 const sellerStore = a => one('SELECT * FROM @stores WHERE owner=?',requireRole(a,'seller').id);
 function storeView(store) {
@@ -282,7 +283,7 @@ async function api(req,res,path,defer) {
       const expected=user?.password ?? dummyHash;
       if (!equal(hashPassword(password,expected.split(':')[0]),expected) || !user) fail(401,'رقم الهاتف أو كلمة المرور غير صحيحين.');
     }
-    await startSession(res,user);
+    await startSession(res,user,data.remember!==false);
     return {account:await publicAccount(user)};
   }
   if (path==='/api/logout') {
@@ -353,7 +354,8 @@ async function api(req,res,path,defer) {
     const shipping={};
     for (const city of cities) if (data.delivery?.[city]!=='' && data.delivery?.[city]!=null) shipping[city]=money(data.delivery[city],10000);
     const whatsapp=has(data,'whatsapp')?(clean(data.whatsapp)?phoneNumber(data.whatsapp):''):store.whatsapp;
-    await run('UPDATE @stores SET name=?,accent=?,story=?,logo=?,delivery=?,theme=?,whatsapp=? WHERE slug=?',name,data.accent,clean(data.story,500),photo(data.logo),JSON.stringify(shipping),theme,whatsapp,store.slug);
+    await run('UPDATE @stores SET name=?,accent=?,story=?,logo=?,delivery=COALESCE(?,delivery),theme=?,whatsapp=? WHERE slug=?',
+      name,data.accent,clean(data.story,500),photo(data.logo),has(data,'delivery')?JSON.stringify(shipping):null,theme,whatsapp,store.slug);
     return {ok:true};
   }
   if (path==='/api/seller/product') {
