@@ -11,6 +11,48 @@
 <link rel="preload" href="/media/amiri-arabic-700.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="preload" href="/media/plex-arabic-400.woff2" as="font" type="font/woff2" crossorigin />
 <title>رَونق | RUNAQ</title>
+<style>
+  .startup{min-height:100vh;background:#f6f6ef;color:#264b3b;font:1rem/1.6 system-ui,sans-serif}
+  body{margin:0;background:#f6f6ef}
+  .startup-inner{width:min(1280px,calc(100% - 88px));margin-inline:auto}
+  .startup-header{border-bottom:1px solid #dbe3d8}
+  .startup-header .startup-inner{display:flex;align-items:center;justify-content:space-between;min-height:79px}
+  .startup-brand{font-size:1.8rem;font-weight:700}
+  .startup-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);gap:16px}
+  .startup-card{overflow:hidden;border:1px solid #dbe3d8;border-radius:26px;background:#fff}
+  .startup-main-photo{aspect-ratio:2.45}
+  .startup-side-photo{aspect-ratio:1}
+  .startup-info{display:grid;gap:10px;padding:20px}
+  .loading-fill{display:block;background:#dce8dd}
+  .loading-line{height:.78rem;border-radius:1rem}
+  @media(max-width:900px){.startup-inner{width:calc(100% - 46px)}}
+  @media(max-width:600px){
+    .startup-inner{width:calc(100% - 28px)}
+    .startup-header .startup-inner{min-height:62px}
+    .startup-grid{grid-template-columns:minmax(0,1fr);gap:12px}
+    .startup-main-photo{aspect-ratio:1.38}
+    .startup-side-photo{aspect-ratio:2.2}
+  }
+</style>
+<noscript><style>.startup{display:none}</style></noscript>
 </head>
-<body><div id="root"></div><noscript>يرجى تفعيل JavaScript لتصفّح سوق رونق.</noscript><script type="module" src="/src/main.jsx"></script></body>
+<body>
+  <div id="root">
+    <div class="startup">
+      <header class="startup-header"><div class="startup-inner"><span class="startup-brand">رونق</span><p role="status">جارٍ تحميل صفحة رونق…</p></div></header>
+      <div class="startup-inner startup-grid" aria-hidden="true" style="margin-top:24px">
+        <div class="startup-card">
+          <div class="loading-fill startup-main-photo"></div>
+          <div class="startup-info"><span class="loading-fill loading-line" style="width:65%"></span><span class="loading-fill loading-line" style="width:40%"></span></div>
+        </div>
+        <div class="startup-card">
+          <div class="loading-fill startup-side-photo"></div>
+          <div class="startup-info"><span class="loading-fill loading-line" style="width:75%"></span><span class="loading-fill loading-line" style="width:45%"></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <noscript><p class="startup-inner">يرجى تفعيل JavaScript لتصفّح سوق رونق.</p></noscript>
+  <script type="module" src="/src/main.jsx"></script>
+</body>
 </html>

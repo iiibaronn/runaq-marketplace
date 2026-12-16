@@ -120,7 +120,7 @@ export function Account(props) {
   const buyer=useData(account?.role==='buyer'?'/buyer':null);
   const [tab,setTab]=useState('orders');
   const [invoice,setInvoice]=useState(null);
-  if (account===undefined) return <Busy/>;
+  if (account===undefined) return <div className="wrap page"><Busy message="جارٍ تحميل حسابك…"/></div>;
   if (!account) return <AuthShell title="حسابي" subtitle="سجّل دخولك لتشوف مشترياتك وفواتيرك وحسابات التجّار اللي تتابعها."><div className="form"><Link to="/auth" className="button">سجّل الدخول</Link><Link to="/auth?mode=signup" className="button secondary">إنشاء حساب</Link></div></AuthShell>;
   return <div className="wrap page account-page">
     <div className="section-head page-head"><div><h1>حسابي</h1><p>أهلاً {account.display}</p></div><SignOut {...props}/></div>
@@ -384,7 +384,7 @@ export function Dashboard(props) {
     document.addEventListener('visibilitychange',refresh);
     return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
   },[account?.role,tab,reloadSeller]);
-  if (account===undefined) return <Busy/>;
+  if (account===undefined) return <div className="wrap page"><Busy message="جارٍ تحميل لوحة التاجر…"/></div>;
   if (account?.role!=='seller') return <AuthShell title="لوحة التاجر"><Link className="button" to="/auth?role=seller">دخول التاجر</Link></AuthShell>;
   if (!data.data) return <div className="wrap page"><Busy error={data.error}/></div>;
   const {store,products,orders}=data.data;

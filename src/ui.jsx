@@ -72,8 +72,25 @@ export function PhoneField({value,onChange,name='phone',label='رقم الهات
 export function ErrorText({children}) {
   return children?<p className="error" role="alert">{children}</p>:null;
 }
-export function Busy({error,message='جارٍ التحميل…'}) {
-  return <div className="empty">{error?<ErrorText>{error}</ErrorText>:<p role="status">{message}</p>}</div>;
+export function LoadingLines() {
+  return <div className="loading-lines" aria-hidden="true">
+    <span className="loading-fill loading-line"/><span className="loading-fill loading-line"/><span className="loading-fill loading-line"/>
+  </div>;
+}
+export function Busy({error,message='جارٍ التحميل…',children}) {
+  if (error) return <div className="empty"><ErrorText>{error}</ErrorText></div>;
+  return <div className="loading-state">
+    <p className="subtle" role="status">{message}</p>
+    {children ?? <div className="panel"><LoadingLines/></div>}
+  </div>;
+}
+export function LoadingProducts() {
+  return <div className="products" aria-hidden="true">
+    {Array.from({length:4},(_,i)=><div className="product loading-product" key={i}>
+      <div className="product-photo loading-fill"/>
+      <div className="product-meta"><LoadingLines/></div>
+    </div>)}
+  </div>;
 }
 export function Empty({children}) {
   return <div className="empty"><ShoppingBag size={26} strokeWidth={1.4}/><p>{children}</p></div>;

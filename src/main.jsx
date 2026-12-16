@@ -7,7 +7,7 @@ import {
   LayoutGrid, Leaf, MapPin, MessageCircle, Search, Shirt, ShoppingBag, Sparkles, Store, UserRound, X,
 } from 'lucide-react';
 import { categories, cities } from '../catalog.mjs';
-import { api, Brand, Busy, Empty, ErrorText, Footer, formatPrice, Notice, ProductCard, Reveal, useData } from './ui.jsx';
+import { api, Brand, Busy, Empty, ErrorText, Footer, formatPrice, LoadingLines, LoadingProducts, Notice, ProductCard, Reveal, useData } from './ui.jsx';
 import { Account, Auth, Dashboard, Reset } from './account.jsx';
 import { ProductOffers } from './offers.jsx';
 import './style.css';
@@ -139,14 +139,14 @@ function Grid({products,shops}) {
 }
 function Home({data}) {
   return <>
-    <div className="wrap landing"><Hero/><ProductOffers data={data.data} Link={Link}/></div>
+    <div className="wrap landing"><Hero/><ProductOffers data={data.data} loading={!data.data&&!data.error} Link={Link}/></div>
     <section className="wrap section" aria-labelledby="browse-heading">
       <Reveal className="section-head"><h2 id="browse-heading">تسوّق حسب القسم</h2><Link to="/catalog" className="text-link">كل المنتجات <ArrowLeft size={16}/></Link></Reveal>
       <CategoryList/>
     </section>
     <section className="wrap section" aria-labelledby="trends-heading">
       <Reveal className="section-head"><div><h2 id="trends-heading">الأكثر رواجًا</h2><p>تشكيلة من المتاجر الليبية، في مكان واحد.</p></div><Link to="/trending" className="text-link">شوف التشكيلة <ArrowLeft size={16}/></Link></Reveal>
-      {data.data?<Grid products={data.data.products.slice(0,8)} shops={data.data.shops}/>:<Busy error={data.error}/>}
+      {data.data?<Grid products={data.data.products.slice(0,8)} shops={data.data.shops}/>:<Busy error={data.error} message="جارٍ تحميل المنتجات…"><LoadingProducts/></Busy>}
     </section>
     <section className="story-feature">
       <Reveal className="wrap editorial">
@@ -165,14 +165,19 @@ function Catalog({data,category,query,trending}) {
     <div className="page-head"><h1>{trending?'الأكثر رواجًا':categories[category]||'تسوّق في رونق'}</h1><p>{trending?'منتجات المتاجر المشتركة أولاً، ثم المنتجات الأكثر طلبًا.':'اكتشف المنتجات، أو تصفّح حسب الصنف.'}</p></div>
     <form className="catalog-search" onSubmit={e=>{e.preventDefault();const p=new URLSearchParams();if(category)p.set('category',category);if(search.trim())p.set('q',search.trim());routeTo((trending?'/trending':'/catalog')+(p.size?'?'+p:''));}}><input aria-label="بحث عن منتج" value={search} onChange={e=>setSearch(e.target.value)} placeholder="ابحث عن منتج"/><button className="button"><Search size={17}/>بحث</button></form>
     {!trending&&<CategoryList selected={category}/>}
-    <div className="catalog-grid">{data.data?<Grid products={filtered} shops={data.data.shops}/>:<Busy error={data.error}/>}</div>
+    <div className="catalog-grid">{data.data?<Grid products={filtered} shops={data.data.shops}/>:<Busy error={data.error} message="جارٍ تحميل المنتجات…"><LoadingProducts/></Busy>}</div>
   </div>;
 }
 function Merchant({slug,profile,account}) {
   const state=useData('/merchant/'+encodeURIComponent(slug||''));
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
-  if (!state.data) return <div className="wrap page"><Busy error={state.error}/></div>;
+  if (!state.data) return <div className="wrap page"><Busy error={state.error} message="جارٍ تحميل المتجر…">
+    <div className="merchant-profile" aria-hidden="true">
+      <div className="merchant-avatar loading-fill"/><LoadingLines/>
+    </div>
+    <LoadingProducts/>
+  </Busy></div>;
   const {store,products,following}=state.data;
   async function follow() {
     if (account?.role!=='buyer') {routeTo('/auth?next='+encodeURIComponent('/merchant/'+slug));return;}
@@ -210,7 +215,14 @@ function Product({id,storeSlug,data,account,current}) {
   const [checkout]=useState(()=>crypto.randomUUID());
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
-  if (!product || !store) return <div className="wrap page"><Busy error={merchant.error||data.error||(merchant.data||data.data&&!common&&!storeSlug?'المنتج غير متاح.':null)}/></div>;
+  if (!product || !store) return <div className="wrap page"><Busy
+    error={merchant.error||data.error||(merchant.data||data.data&&!common&&!storeSlug?'المنتج غير متاح.':null)}
+    message="جارٍ تحميل تفاصيل المنتج…">
+    <div className="product-detail" aria-hidden="true">
+      <div className="detail-photo loading-fill"/>
+      <div className="panel loading-detail-info"><LoadingLines/><LoadingLines/></div>
+    </div>
+  </Busy></div>;
   const configuredCities=Object.keys(store.delivery);
   const deliveryPending=configuredCities.length===0;
   const ship=store.delivery[selection.city];

@@ -222,7 +222,7 @@ function OffersCarousel({picks,Link}) {
   </aside>;
 }
 
-export function ProductOffers({data,Link}) {
+export function ProductOffers({data,loading,Link}) {
   const available=data?.products ?? [];
   const priority=new Map();
   for (const product of available) {
@@ -232,6 +232,10 @@ export function ProductOffers({data,Link}) {
   if (picks.length) return <OffersCarousel key={picks.map(p=>p.id).join(',')} {...{picks,Link}}/>;
   return <aside className="offers" aria-labelledby="offers-title">
     <div className="offers-head"><h2 id="offers-title">اختيارات رونق</h2></div>
-    <Link to="/catalog" className="offers-empty text-link">تصفّح المنتجات <ArrowLeft size={16}/></Link>
+    {loading?<div className="loading-offers" aria-hidden="true">
+      <div className="loading-fill loading-offer-preview"/>
+      <div className="loading-fill loading-line"/>
+      <div className="loading-fill loading-line"/>
+    </div>:<Link to="/catalog" className="offers-empty text-link">تصفّح المنتجات <ArrowLeft size={16}/></Link>}
   </aside>;
 }

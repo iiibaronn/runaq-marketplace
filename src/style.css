@@ -355,6 +355,20 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .catalog-grid{margin-top:24px}
 .panel,.empty{background:var(--surface);border:1px solid var(--line);border-radius:var(--round);padding:clamp(18px,3vw,34px)}
 .empty{text-align:center;display:grid;justify-items:center;gap:8px;color:var(--muted);margin-block:10px}
+.loading-state{display:grid;gap:12px}
+.loading-lines{display:grid;gap:10px;width:100%;max-width:36rem}
+.loading-lines .loading-line:nth-child(1){width:42%}
+.loading-lines .loading-line:nth-child(2){width:80%}
+.loading-lines .loading-line:nth-child(3){width:58%}
+.loading-product .product-meta{min-height:96px;align-items:center}
+.loading-product:hover{transform:none;box-shadow:none}
+.loading-state .loading-fill{background:var(--mint)}
+.loading-state .detail-photo{border-radius:var(--round)}
+.loading-detail-info{display:grid;gap:32px;min-height:230px;align-content:start}
+.loading-offers{display:grid;gap:10px;padding:0 14px 16px;align-content:start}
+.loading-offer-preview{aspect-ratio:1.06;border-radius:15px}
+.loading-offers .loading-line:last-child{width:60%}
+@media(max-width:800px){.loading-offer-preview{aspect-ratio:1.76}}
 .panel h2{font-size:1.6rem;margin-bottom:6px}
 .merchant-profile{background:var(--surface);border:1px solid var(--line);border-inline-start:5px solid var(--shop-accent,var(--pine));border-radius:var(--round);padding:clamp(20px,4vw,45px);display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:22px;margin-bottom:35px}
 .merchant-profile h1{font-size:clamp(2rem,4vw,4rem)}
