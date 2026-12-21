@@ -131,7 +131,7 @@ function CategoryList({selected, catalog=false}) {
     const current=strip.current?.querySelector('[aria-current="page"]');
     if(current) current.scrollIntoView({block:'nearest',inline:'center',behavior:'instant'});
   },[selected]);
-  return <nav className="category-list" ref={strip} aria-label="أقسام المنتجات">
+  return <nav className={catalog?'category-list':'wrap category-list'} ref={strip} aria-label="أقسام المنتجات">
     {catalog&&<Link className={selected?'category':'category current'} to="/catalog" aria-current={selected?undefined:'page'}><LayoutGrid size={19}/><span>الكل</span></Link>}
     {Object.entries(categories).map(([key,label])=>{
       const Icon=filters[key];
@@ -146,10 +146,10 @@ function Grid({products,shops}) {
 function Home({data}) {
   return <>
     <div className="wrap landing"><Hero/><ProductOffers data={data.data} loading={!data.data&&!data.error} Link={Link}/></div>
-    <section className="wrap section" aria-labelledby="browse-heading">
+    <div className="wrap section">
       <Reveal className="section-head"><h2 id="browse-heading">تسوّق حسب القسم</h2><Link to="/catalog" className="text-link">كل المنتجات <ArrowLeft size={16}/></Link></Reveal>
-      <CategoryList/>
-    </section>
+    </div>
+    <CategoryList/>
     <section className="wrap section" aria-labelledby="trends-heading">
       <Reveal className="section-head"><div><h2 id="trends-heading">الأكثر رواجًا</h2><p>تشكيلة من المتاجر الليبية، في مكان واحد.</p></div><Link to="/trending" className="text-link">شوف التشكيلة <ArrowLeft size={16}/></Link></Reveal>
       {data.data?<Grid products={data.data.products.slice(0,8)} shops={data.data.shops}/>:<Busy error={data.error} message="جارٍ تحميل المنتجات…"><LoadingProducts/></Busy>}
