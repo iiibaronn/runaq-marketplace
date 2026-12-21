@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { TabBar } from 'glisse';
 import 'glisse/styles.css';
 import {
-  ArrowLeft, ArrowUpLeft, Camera, ChevronRight, CircleUserRound, Gem, Heart, House,
+  ArrowLeft, Camera, ChevronRight, CircleUserRound, Gem, Heart, House,
   LayoutGrid, Leaf, MapPin, MessageCircle, Search, Shirt, ShoppingBag, Sparkles, Store, UserRound, X,
 } from 'lucide-react';
 import { categories, cities } from '../catalog.mjs';
@@ -125,13 +125,19 @@ function Hero() {
   </section>;
 }
 
-function CategoryList({selected}) {
-  return <div className="category-list">
+function CategoryList({selected, catalog=false}) {
+  const strip=useRef(null);
+  useEffect(()=>{
+    const current=strip.current?.querySelector('[aria-current="page"]');
+    if(current) current.scrollIntoView({block:'nearest',inline:'center',behavior:'instant'});
+  },[selected]);
+  return <nav className="category-list" ref={strip} aria-label="أقسام المنتجات">
+    {catalog&&<Link className={selected?'category':'category current'} to="/catalog" aria-current={selected?undefined:'page'}><LayoutGrid size={19}/><span>الكل</span></Link>}
     {Object.entries(categories).map(([key,label])=>{
       const Icon=filters[key];
-      return <Link className={selected===key?'category current':'category'} key={key} to={'/catalog?category='+key} aria-current={selected===key?'page':undefined}><Icon size={21} strokeWidth={1.55}/><span>{label}</span><ArrowUpLeft size={15} className="category-arrow"/></Link>;
+      return <Link className={selected===key?'category current':'category'} key={key} to={'/catalog?category='+key} aria-current={selected===key?'page':undefined}><Icon size={21} strokeWidth={1.55}/><span>{label}</span></Link>;
     })}
-  </div>;
+  </nav>;
 }
 function Grid({products,shops}) {
   const bySlug=Object.fromEntries(shops.map(shop=>[shop.slug,shop]));
@@ -164,7 +170,7 @@ function Catalog({data,category,query,trending}) {
   return <div className="wrap page">
     <div className="page-head"><h1>{trending?'الأكثر رواجًا':categories[category]||'تسوّق في رونق'}</h1><p>{trending?'منتجات المتاجر المشتركة أولاً، ثم المنتجات الأكثر طلبًا.':'اكتشف المنتجات، أو تصفّح حسب الصنف.'}</p></div>
     <form className="catalog-search" onSubmit={e=>{e.preventDefault();const p=new URLSearchParams();if(category)p.set('category',category);if(search.trim())p.set('q',search.trim());routeTo((trending?'/trending':'/catalog')+(p.size?'?'+p:''));}}><input aria-label="بحث عن منتج" value={search} onChange={e=>setSearch(e.target.value)} placeholder="ابحث عن منتج"/><button className="button"><Search size={17}/>بحث</button></form>
-    {!trending&&<CategoryList selected={category}/>}
+    {!trending&&<CategoryList catalog selected={category}/>}
     <div className="catalog-grid">{data.data?<Grid products={filtered} shops={data.data.shops}/>:<Busy error={data.error} message="جارٍ تحميل المنتجات…"><LoadingProducts/></Busy>}</div>
   </div>;
 }
