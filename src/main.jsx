@@ -30,7 +30,50 @@ const navItems = [
 ];
 const filters={fashion:Shirt,beauty:Sparkles,home:House,tech:Camera,gifts:Gem};
 
+// Visual feedback only. Native clicks, links and scrolling keep their usual timing.
+function installPressFeedback() {
+  const motion=window.matchMedia('(prefers-reduced-motion: no-preference)');
+  const selector='button,a[href],[role="tab"],.product-colors label';
+  let press=null;
+  function control(event) {
+    const el=event.target.closest?.(selector);
+    if(!el || el.matches(':disabled,[aria-disabled="true"]')) return null;
+    return el.closest('.product') || el.querySelector('.lg-tab-icon') || el;
+  }
+  function release() {
+    if(!press) return;
+    press.el.removeAttribute('data-press');
+    press=null;
+  }
+  function down(event) {
+    release();
+    if(!event.isPrimary || event.button!==0) return;
+    const el=control(event);
+    if(!el) return;
+    press={el,x:event.clientX,y:event.clientY};
+    el.dataset.press='';
+  }
+  function move(event) {
+    if(press && Math.hypot(event.clientX-press.x,event.clientY-press.y)>9) release();
+  }
+  function activate(event) {
+    if(!motion.matches || event.target.matches?.('.product-colors input')) return;
+    const el=control(event);
+    if(!el?.animate) return;
+    const large=el.matches('.product,.offer-stage-link');
+    el.animate([{scale:large?'0.978':'0.94'},{scale:large?'1.008':'1.025',offset:.6},{scale:'1'}],
+      {duration:250,easing:'cubic-bezier(.22,.7,.25,1)'});
+  }
+  const handlers={pointerdown:down,pointermove:move,pointerup:release,pointercancel:release,blur:release,click:activate};
+  for(const [type,fn] of Object.entries(handlers)) window.addEventListener(type,fn,{passive:true,capture:true});
+  return ()=>{
+    release();
+    for(const [type,fn] of Object.entries(handlers)) window.removeEventListener(type,fn,true);
+  };
+}
+
 function App() {
+  useEffect(installPressFeedback,[]);
   const [location,setLocation]=useState(window.location.pathname+window.location.search);
   const [account,setAccount]=useState(undefined);
   const [searchOpen,setSearchOpen]=useState(false);
