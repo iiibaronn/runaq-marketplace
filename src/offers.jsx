@@ -13,7 +13,7 @@ export function ProductOffers({Link}) {
   const [{index,previous,direction},setSlide]=useState({index:0,previous:null,direction:1});
   const queued=useRef(null);
   function move(step){
-    // Finish the current pair before handling another swipe or dot.
+    // Finish the current pair before handling another swipe.
     const panel=stage.current?.querySelector('.promo-track');
     const running=panel?.getAnimations?.().find(a=>a.animationName==='glide' && a.playState==='running');
     if(running){
@@ -87,10 +87,6 @@ export function ProductOffers({Link}) {
           <i aria-hidden="true"/>
         </Link>;
       })}
-      </div>
-      <div className="promo-dots" onPointerDown={e=>e.stopPropagation()}>
-        {services.map(([title],i)=><button key={title} aria-label={title} aria-pressed={index===i}
-          onClick={()=>{if(i!==index) move(i-index)}}/>)}
       </div>
     </div>
   </section>;
