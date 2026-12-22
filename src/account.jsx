@@ -69,37 +69,76 @@ export function Reset({params,Link}) {
   const role=params.get('role')==='seller'?'seller':'buyer';
   const [step,setStep]=useState('phone');
   const [phone,setPhone]=useState('');
-  const [notice,setNotice]=useState('');
+  const [challenge,setChallenge]=useState('');
+  const [grant,setGrant]=useState('');
+  const [deadline,setDeadline]=useState(0);
+  const [left,setLeft]=useState(0);
   const {error,pending,action}=useAction();
   const login='/auth?role='+role+'&next='+encodeURIComponent(nextPath(params,role==='seller'?'/dashboard':'/account'));
+  useEffect(()=>{
+    if(step!=='code'||!deadline) return;
+    const tick=()=>{
+      const seconds=Math.max(0,Math.ceil((deadline-Date.now())/1000));
+      setLeft(seconds);
+      if(!seconds) clearInterval(timer);
+    };
+    const timer=setInterval(tick,250);
+    tick();
+    return ()=>clearInterval(timer);
+  },[step,deadline]);
   function send() {
     action(async()=>{
-      await api('/reset/request',{role,phone});
-      setNotice('إذا كان الرقم مرتبطًا بحساب، يصلك رمز مكوّن من 6 أرقام على واتساب.');
+      const res=await api('/reset/request',{role,phone});
+      const remaining=Math.max(0,res.expiresAt-res.serverTime);
+      setLeft(Math.ceil(remaining/1000));
+      setDeadline(Date.now()+remaining);
+      setChallenge(res.challenge);
       setStep('code');
     });
   }
   function submit(e) {
     e.preventDefault();
-    if (step==='phone') {send();return;}
+    if(pending) return;
+    if(step==='phone'){send();return;}
     const {code,password,confirmation}=values(e);
     action(async()=>{
-      if (password!==confirmation) throw new Error('كلمتا المرور غير متطابقتين.');
-      await api('/reset/complete',{role,phone,code,password});
-      setNotice('تم تغيير كلمة المرور.');
+      if(step==='code'){
+        if(!left) return;
+        const res=await api('/reset/complete',{role,phone,challenge,code,phase:'verify'});
+        setGrant(res.grant);
+        setChallenge('');
+        setStep('password');
+        return;
+      }
+      if(password!==confirmation) throw new Error('كلمتا المرور غير متطابقتين.');
+      await api('/reset/complete',{role,phone,grant,password});
+      setGrant('');
       setStep('done');
     });
   }
+  function restart(){
+    action(async()=>{setGrant('');setChallenge('');setDeadline(0);setStep('phone');});
+  }
   return <AuthShell title="استعادة كلمة المرور" subtitle={role==='seller'?'حساب التاجر':'حساب الزبون'}>
-    {notice&&<Notice>{notice}</Notice>}
-    {step!=='done'&&<form className="form" onSubmit={submit}>
-      {step==='phone'?<PhoneField value={phone} onChange={setPhone}/>:<>
-        <label className="field">رمز واتساب<input name="code" inputMode="numeric" autoComplete="one-time-code" dir="ltr" pattern="[0-9٠-٩۰-۹]{6}" required maxLength={6}/></label>
+    {step==='done'?<Notice>تم تغيير كلمة المرور وتسجيل الخروج من كل الأجهزة.</Notice>:
+    <form className="form" onSubmit={submit}>
+      {step==='phone'&&<><PhoneField value={phone} onChange={v=>{if(!pending)setPhone(v);}}/><p className="subtle">أدخل رقم واتساب المسجّل في حسابك. لا تشارك رمز التحقق مع أي شخص.</p></>}
+      {step==='code'&&<>
+        <p>إذا كان الرقم مرتبطا بحساب، سيصلك رمز واتساب من 6 أرقام. أدخله هنا في نفس الصفحة.</p>
+        <label className="field">رمز التحقق<input key={challenge} name="code" autoFocus inputMode="numeric" autoComplete="one-time-code" dir="ltr" pattern="[0-9٠-٩۰-۹]{6}" required maxLength={6} disabled={!left}/></label>
+        {left?<p role="timer">الوقت المتبقي <bdi>00:{String(left).padStart(2,'0')}</bdi></p>:<p role="status">انتهت صلاحية الرمز. يمكنك طلب رمز جديد.</p>}
+      </>}
+      {step==='password'&&<>
+        <Notice>تم التحقق. لديك 5 دقائق لتعيين كلمة المرور.</Notice>
         <PasswordField label="كلمة المرور الجديدة" newPassword/>
         <PasswordField label="تأكيد كلمة المرور" name="confirmation" newPassword/>
       </>}
-      <ErrorText>{error}</ErrorText><button className="button" disabled={pending}>{pending?'لحظة…':step==='phone'?'أرسل رمز واتساب':'احفظ كلمة المرور'}</button>
-      {step==='code'&&<div className="inline"><button type="button" className="plain" onClick={send} disabled={pending}>إعادة إرسال</button><button type="button" className="plain" onClick={()=>{setStep('phone');setNotice('');}}>تغيير الرقم</button></div>}
+      <ErrorText>{error}</ErrorText>
+      <button className="button" disabled={pending||(step==='code'&&!left)}>{pending?'لحظة…':step==='phone'?'أرسل رمز واتساب':step==='code'?'تحقق من الرمز':'احفظ كلمة المرور'}</button>
+      {step!=='phone'&&<div className="inline">
+        {step==='code'&&<button type="button" className="button secondary" onClick={send} disabled={pending||left>0}>طلب رمز جديد</button>}
+        <button type="button" className="plain" disabled={pending} onClick={restart}>{step==='code'?'تغيير الرقم':'البدء من جديد'}</button>
+      </div>}
     </form>}
     <Link className="text-link" to={login}>العودة لتسجيل الدخول <ArrowLeft size={16}/></Link>
   </AuthShell>;

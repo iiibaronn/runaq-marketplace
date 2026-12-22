@@ -185,34 +185,51 @@ async function reset(data,action,ip,defer) {
   await limit('reset-phone:'+action+':'+role+':'+phone,action==='request'?5:12,3600000);
   const a=await one('SELECT id FROM @accounts WHERE role=? AND phone=?',role,phone);
   const now=Date.now();
+  const ttl=30_000;
   if (action==='request') {
+    const challenge=randomBytes(24).toString('hex');
+    const expiresAt=now+ttl;
+    const code=String(randomInt(0,1000000)).padStart(6,'0');
+    const key=digest(a?.id??0,'otp:'+challenge+':'+code);
     if (a) {
-      const code=String(randomInt(0,1000000)).padStart(6,'0');
-      const key=digest(a.id,code);
       const saved=await run(`INSERT INTO @resets VALUES(?,?,?,0,?)
         ON CONFLICT(account) DO UPDATE SET digest=excluded.digest,expires=excluded.expires,attempts=0,last=excluded.last
-        WHERE resets.last<=?`,a.id,key,now+600000,now,now-60000);
+        WHERE resets.last<=? AND (resets.attempts>=0 OR resets.expires<=?)`,a.id,key,expiresAt,now,now-ttl,now);
       if (saved.changes) defer(sendReset(phone,code).then(async sent=>{
         if (!sent) await run('UPDATE @resets SET expires=0 WHERE account=? AND digest=?',a.id,key);
       }).catch(()=>console.error('RUNAQ reset delivery update failed')));
     }
-    return {accepted:true};
+    return {accepted:true,challenge,expiresAt,serverTime:Date.now()};
+  }
+  const invalidCode=()=>fail(400,'الرمز غير صالح أو انتهت صلاحيته.');
+  if (data.phase==='verify') {
+    const code=asciiDigits(data.code).trim();
+    if (!/^\d{6}$/.test(code) || !/^[a-f0-9]{48}$/.test(data.challenge) || !a) invalidCode();
+    const attempt=await one(`UPDATE @resets SET attempts=attempts+1
+      WHERE account=? AND expires>? AND attempts BETWEEN 0 AND 4 RETURNING digest`,a.id,now);
+    if (!attempt || !equal(digest(a.id,'otp:'+data.challenge+':'+code),attempt.digest)) invalidCode();
+    // Exchange a valid OTP atomically for a one-use, account-bound password grant.
+    const grant=randomBytes(32).toString('hex');
+    const verified=await run(`UPDATE @resets SET digest=?,attempts=-1,expires=?
+      WHERE account=? AND digest=? AND expires>? AND attempts BETWEEN 1 AND 5`,
+      digest(a.id,'grant:'+grant),Date.now()+300000,a.id,attempt.digest,Date.now());
+    if (!verified.changes) invalidCode();
+    return {grant};
   }
   const password=passwordValue(data.password);
-  const code=asciiDigits(data.code).trim();
-  const invalidCode=()=>fail(400,'الرمز غير صالح أو انتهت صلاحيته.');
-  if (!/^\d{6}$/.test(code) || !a) invalidCode();
-  const attempt=await one(`UPDATE @resets SET attempts=attempts+1
-    WHERE account=? AND expires>? AND attempts<5 RETURNING digest`,a.id,now);
-  if (!attempt || !equal(digest(a.id,code),attempt.digest)) invalidCode();
-  const matching='EXISTS (SELECT 1 FROM @resets WHERE account=? AND digest=? AND expires>?)';
-  const args=[a.id,attempt.digest,Date.now()];
+  if (!a || typeof data.grant!=='string' || !/^[a-f0-9]{64}$/.test(data.grant)) invalidCode();
+  const key=digest(a.id,'grant:'+data.grant);
+  const invalidGrant=()=>fail(400,'انتهت جلسة الاستعادة. اطلب رمزا جديدا.');
+  if (!await one('SELECT account FROM @resets WHERE account=? AND digest=? AND attempts=-1 AND expires>?',a.id,key,now)) invalidGrant();
+  const encoded=hashPassword(password);
+  const matching='EXISTS (SELECT 1 FROM @resets WHERE account=? AND digest=? AND attempts=-1 AND expires>?)';
+  const args=[a.id,key,Date.now()];
   const results=await database.batch([
-    ['UPDATE @accounts SET password=? WHERE id=? AND '+matching,hashPassword(password),a.id,...args],
+    ['UPDATE @accounts SET password=? WHERE id=? AND '+matching,encoded,a.id,...args],
     ['DELETE FROM @sessions WHERE account=? AND '+matching,a.id,...args],
-    ['DELETE FROM @resets WHERE account=? AND digest=? AND expires>?',...args],
+    ['DELETE FROM @resets WHERE account=? AND digest=? AND attempts=-1 AND expires>?',...args],
   ]);
-  if (!results[0].rowsAffected) invalidCode();
+  if (!results[0].rowsAffected) invalidGrant();
   return {ok:true};
 }
 
