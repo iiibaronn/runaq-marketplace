@@ -448,16 +448,29 @@ export function Dashboard(props) {
 }
 
 function WeeklyReport({products,orders,data}){
+  const [period,select]=useState(0);
+  const archive=data.archive??[];
+  const weeks=[...new Set(archive.map(row=>row.period))];
+  const date=stamp=>new Date(stamp).toLocaleDateString('ar-LY',{timeZone:'Africa/Tripoli',day:'numeric',month:'short'});
   const activity=new Map(data.weekly?.map(row=>[row.product,row]));
   const confirmed=new Map();
   for(const o of orders){
     if(o.created>data.since && [1,2,3].includes(o.status))
       confirmed.set(o.product,(confirmed.get(o.product)??0)+1);
   }
-  const rows=products.map(p=>({id:p.id,name:p.name,views:0,contacts:0,...activity.get(p.id),orders:confirmed.get(p.id)??0}));
+  const rows=period?archive.filter(r=>r.period===period).map(r=>({id:r.product,name:r.title,views:r.visitors,contacts:r.contacts,orders:r.confirmed})):
+    products.map(p=>({id:p.id,name:p.name,views:0,contacts:0,...activity.get(p.id),orders:confirmed.get(p.id)??0}));
   rows.sort((a,b)=>b.contacts-a.contacts||b.views-a.views);
   return <section className="panel">
-    <h2>اهتمام الزبائن خلال آخر ٧ أيام</h2>
+    <h2>تحليل اهتمام الزبائن</h2>
+    <label className="field">فترة التقرير
+      <select value={period} onChange={e=>select(Number(e.target.value))}>
+        <option value={0}>آخر ٧ أيام · مباشر</option>
+        {weeks.map(w=><option key={w} value={w}>{date(w)} – {date(w+604800000-1)}</option>)}
+      </select>
+    </label>
+    <p className="subtle">يُحفظ تقرير الأسبوع السابق كل اثنين بتوقيت ليبيا. نحتفظ بآخر ١٢ تقريرًا.</p>
+    {rows[0]?.contacts>0&&<h3>الأكثر طلبًا عبر واتساب · {rows[0].name} ({rows[0].contacts})</h3>}
     <p>نحسب الزائر مرة لكل منتج. طلب واتساب يعني تجهيز رابط الطلب، ولا يؤكد إرسال الرسالة. الطلبات المؤكدة تشمل ما أكّدته أو سلّمته للمندوب أو حصّلت قيمته.</p>
     {rows.length?<div style={{overflowX:'auto',marginTop:18}}>
       <table style={{width:'100%',textAlign:'right',borderSpacing:'8px 12px'}}>

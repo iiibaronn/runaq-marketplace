@@ -14,8 +14,8 @@ export function ProductOffers({Link}) {
   const queued=useRef(null);
   function move(step){
     // Finish the current pair before handling another swipe or dot.
-    const panel=stage.current?.querySelector('[data-position="0"]');
-    const running=panel?.getAnimations?.().find(a=>a.animationName==='promo-in' && a.playState==='running');
+    const panel=stage.current?.querySelector('.promo-track');
+    const running=panel?.getAnimations?.().find(a=>a.animationName==='glide' && a.playState==='running');
     if(running){
       if(queued.current===null){
         running.finished.then(()=>{
@@ -76,16 +76,18 @@ export function ProductOffers({Link}) {
       }}
       onPointerUp={finish} onPointerCancel={()=>{start.current=null;setHolding(false)}}
       onFocus={e=>{if(e.target.matches(':focus-visible')) setPaused(true)}}>
+      <div key={index} className="promo-track" data-moving={previous!==null}>
       {services.map(([title,copy,to],i)=>{
         if(i!==index && i!==previous) return null;
         const position=i===index?0:1;
         return <Link key={title} to={to} draggable={false} className={'promo promo-'+i}
-          data-position={position} data-moving={previous!==null} tabIndex={position?-1:0} aria-hidden={!!position}
+          data-position={position} tabIndex={position?-1:0} aria-hidden={!!position}
           onClick={e=>{if(e.detail && dragged.current) e.preventDefault()}}>
           <div><strong>{title}</strong><span>{copy} <ArrowLeft size={16}/></span></div>
           <i aria-hidden="true"/>
         </Link>;
       })}
+      </div>
       <div className="promo-dots" onPointerDown={e=>e.stopPropagation()}>
         {services.map(([title],i)=><button key={title} aria-label={title} aria-pressed={index===i}
           onClick={()=>{if(i!==index) move(i-index)}}/>)}

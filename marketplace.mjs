@@ -234,6 +234,10 @@ async function reset(data,action,ip,defer) {
 }
 
 const week=7*24*60*60*1000;
+// Monday midnight in Libya (UTC+2). Bucket visits before aggregation so
+// a new-week visit cannot erase the same shopper's previous week.
+const monday=Date.UTC(1970,0,4,22);
+const weekStart=time=>monday+Math.floor((time-monday)/week)*week;
 let nextCleanup=0;
 async function interest(req,res,account,id,contact=false){
   // Per-product pseudonyms. Keep one rolling record rather than a click log.
@@ -246,24 +250,55 @@ async function interest(req,res,account,id,contact=false){
   const visitor=sha(id+':'+(account?'member:'+account.id:'guest:'+token));
   if(now>=nextCleanup){
     nextCleanup=now+3600000;
-    await run('DELETE FROM @interest WHERE viewed<=?',now-week);
+    await run('DELETE FROM @interest WHERE viewed<=?',now-2*week);
   }
-  await run(`INSERT INTO @interest(product,visitor,viewed,contacted)
-    SELECT p.id,?,?,? FROM @products p JOIN @stores s ON s.slug=p.store
+  await run(`INSERT INTO @week_visits(period,product,visitor,viewed,contacted)
+    SELECT ?,p.id,?,?,? FROM @products p JOIN @stores s ON s.slug=p.store
     WHERE p.id=? AND s.owner<>? AND p.hidden=0
-    ON CONFLICT(product,visitor) DO UPDATE SET
-      viewed=CASE WHEN excluded.viewed>interest.viewed THEN excluded.viewed ELSE interest.viewed END,
-      contacted=CASE WHEN excluded.contacted>interest.contacted THEN excluded.contacted ELSE interest.contacted END`,
-    visitor,now,contact?now:0,id,account?.id??-1);
+    ON CONFLICT(period,product,visitor) DO UPDATE SET
+      viewed=CASE WHEN excluded.viewed>week_visits.viewed THEN excluded.viewed ELSE week_visits.viewed END,
+      contacted=CASE WHEN excluded.contacted>week_visits.contacted THEN excluded.contacted ELSE week_visits.contacted END`,
+    weekStart(now),visitor,now,contact?now:0,id,account?.id??-1);
 }
+// Include pre-migration visits until they age out. Count a returning
+// visitor only once even when the rolling window spans two Mondays.
+const visitsSql=`SELECT product,visitor,MAX(contacted) AS contacted FROM (
+  SELECT product,visitor,contacted FROM @week_visits WHERE period>=? AND viewed>=? AND viewed<?
+  UNION ALL SELECT product,visitor,contacted FROM @interest WHERE viewed>=? AND viewed<?
+) events GROUP BY product,visitor`;
+const visitRange=(from,to)=>[weekStart(from),from,to,from,to];
 async function weeklyStats(store=null){
-  const since=Date.now()-week;
+  const now=Date.now(), since=now-week;
   const rows=await all(`SELECT i.product,COUNT(*) AS views,
     SUM(CASE WHEN i.contacted>? THEN 1 ELSE 0 END) AS contacts
-    FROM @interest i JOIN @products p ON i.product=p.id
-    WHERE i.viewed>? AND ${store?'p.store=?':'p.hidden=0 AND p.published=1'}
-    GROUP BY i.product`,since,since,...(store?[store]:[]));
+    FROM (${visitsSql}) i JOIN @products p ON i.product=p.id
+    WHERE ${store?'p.store=?':'p.hidden=0 AND p.published=1'}
+    GROUP BY i.product`,since,...visitRange(since+1,now+1),...(store?[store]:[]));
   return rows.map(row=>({product:row.product,views:Number(row.views),contacts:Number(row.contacts)}));
+}
+
+async function archiveWeek(){
+  const end=weekStart(Date.now()), period=end-week;
+  await database.batch([
+    [`INSERT INTO @week_reports(period,store,product,title,visitors,contacts,confirmed)
+      SELECT ?,p.store,p.id,p.name,COALESCE(v.visitors,0),COALESCE(v.contacts,0),COALESCE(o.confirmed,0)
+      FROM @products p JOIN @stores s ON s.slug=p.store
+      LEFT JOIN (SELECT product,COUNT(*) AS visitors,
+        SUM(CASE WHEN contacted>=? AND contacted<? THEN 1 ELSE 0 END) AS contacts
+        FROM (${visitsSql}) activity GROUP BY product) v ON v.product=p.id
+      LEFT JOIN (SELECT product,COUNT(*) AS confirmed FROM @orders
+        WHERE created>=? AND created<? AND status IN (1,2,3) GROUP BY product) o ON o.product=p.id
+      WHERE s.owner IS NOT NULL
+      ON CONFLICT(store,period,product) DO NOTHING`,period,period,end,...visitRange(period,end),period,end],
+    ['DELETE FROM @week_visits WHERE period<?',period],
+    ['DELETE FROM @week_reports WHERE period<?',period-11*week],
+  ]);
+  return {ok:true};
+}
+async function pastWeeks(slug){
+  const rows=await all(`SELECT period,product,title,visitors,contacts,confirmed FROM @week_reports
+    WHERE store=? ORDER BY period DESC,contacts DESC,visitors DESC`,slug);
+  return rows.map(r=>({...r,period:Number(r.period)}));
 }
 const score=row=>row.views+4*row.contacts;
 
@@ -276,6 +311,11 @@ async function api(req,res,path,defer) {
 
   if (req.method==='GET') {
     const params=new URL(req.url,'http://localhost').searchParams;
+    if (path==='/api/weekly-report') {
+      const secret=process.env.CRON_SECRET;
+      if(!secret || req.headers.authorization!=='Bearer '+secret) fail(401,'غير مصرح');
+      return archiveWeek();
+    }
     if (path==='/api/session') return {account:await publicAccount(account)};
     if (path==='/api/catalog') {
       const shops=(await all(storesWithDisplay+' WHERE s.slug IN(SELECT store FROM @products WHERE hidden=0 AND published=1)')).map(storeView);
@@ -300,7 +340,7 @@ async function api(req,res,path,defer) {
     }
     if (path==='/api/seller') {
       const store=await sellerStore(account);
-      return {weekly:await weeklyStats(store.slug),since:Date.now()-week,store:{...storeView({...store,display:account.display}),whatsapp:store.whatsapp},products:await storeProducts(store.slug,true),orders:await listOrders('store',store.slug)};
+      return {archive:await pastWeeks(store.slug),weekly:await weeklyStats(store.slug),since:Date.now()-week,store:{...storeView({...store,display:account.display}),whatsapp:store.whatsapp},products:await storeProducts(store.slug,true),orders:await listOrders('store',store.slug)};
     }
     fail(404,'الصفحة غير موجودة.');
   }
