@@ -166,10 +166,8 @@ function App() {
 
 function Hero() {
   return <section className="hero" aria-labelledby="welcome-heading">
-    <svg className="hero-waves" viewBox="0 0 1000 440" preserveAspectRatio="none" aria-hidden="true">
-      {Array.from({length:24},(_,i)=><path key={i} d={`M-10 ${125+i*8} Q180 ${180+i*12} 235 490 M1010 ${250-i*9} Q820 ${210-i*13} 765 -50`} fill="none" stroke="#16835b" strokeOpacity=".14"/>)}
-    </svg>
-    <div className="hero-mark">رونق</div>
+    <div className="hero-mark" aria-label="رونق">رونق</div>
+    <div className="hero-signature" dir="ltr" aria-hidden="true">RUNAQ</div>
     <h1 id="welcome-heading"><span>جمعنالك كل شيء</span>{' '}<span>في مكان واحد.</span></h1>
     <p>أزياء وإكسسوارات وإلكترونيات من محلات ليبية</p>
     <Link to="/catalog" className="button">تسوّق الآن <ArrowLeft size={20}/></Link>

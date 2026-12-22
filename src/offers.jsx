@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Pause, Play } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 
 const services=[
   ['محلات بلادنا','تسوّق من متاجر ليبية','/catalog'],
@@ -10,7 +10,29 @@ const services=[
 const count=services.length;
 
 export function ProductOffers({Link}) {
-  const [index,setIndex]=useState(0);
+  const [{index,previous,direction},setSlide]=useState({index:0,previous:null,direction:1});
+  const queued=useRef(null);
+  function move(step){
+    // Finish the current pair before handling another swipe or dot.
+    const panel=stage.current?.querySelector('[data-position="0"]');
+    const running=panel?.getAnimations?.().find(a=>a.animationName==='promo-in' && a.playState==='running');
+    if(running){
+      if(queued.current===null){
+        running.finished.then(()=>{
+          const next=queued.current;
+          queued.current=null;
+          if(stage.current) move(next);
+        },()=>{queued.current=null});
+      }
+      queued.current=step;
+      return;
+    }
+    setSlide(current=>({
+      previous:current.index,
+      index:(current.index+step+count)%count,
+      direction:Math.sign(step),
+    }));
+  }
   const [paused,setPaused]=useState(()=>matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [visible,setVisible]=useState(false);
   const [holding,setHolding]=useState(false);
@@ -23,10 +45,10 @@ export function ProductOffers({Link}) {
   useEffect(()=>{
     if(paused||holding||!visible) return;
     const timer=setInterval(()=>{
-      if(!document.hidden) setIndex(i=>(i+1)%count);
-    },1500);
+      if(!document.hidden) move(1);
+    },3000);
     return ()=>clearInterval(timer);
-  },[paused,holding,visible]);
+  },[paused,holding,visible,index]);
 
   function finish(e){
     if(!start.current) return;
@@ -35,16 +57,16 @@ export function ProductOffers({Link}) {
     setHolding(false);
     dragged.current=Math.abs(dx)>9;
     if(Math.abs(dx)>32 && Math.abs(dx)>Math.abs(dy))
-      setIndex(i=>(i+count+(dx>0?1:-1))%count);
+      move(dx>0?1:-1);
   }
   return <section className="promos" aria-label="اختيارات رونق" aria-roledescription="عرض شرائح">
     <div className="promo-head">
       <h2>اختيارات رونق</h2>
-      <button aria-label={paused?'تشغيل العرض':'إيقاف العرض مؤقتًا'} onClick={()=>setPaused(!paused)}>
-        {paused?<Play size={16}/>:<Pause size={16}/>}
+      <button className="promo-keyboard" onClick={()=>setPaused(!paused)}>
+        {paused?'تشغيل العرض':'إيقاف العرض مؤقتًا'}
       </button>
     </div>
-    <div ref={stage} className="promo-stage"
+    <div ref={stage} className="promo-stage" data-direction={direction}
       onPointerDown={e=>{
         if(!e.isPrimary) return;
         dragged.current=false;
@@ -55,9 +77,10 @@ export function ProductOffers({Link}) {
       onPointerUp={finish} onPointerCancel={()=>{start.current=null;setHolding(false)}}
       onFocus={e=>{if(e.target.matches(':focus-visible')) setPaused(true)}}>
       {services.map(([title,copy,to],i)=>{
-        const position=(i-index+count)%count;
+        if(i!==index && i!==previous) return null;
+        const position=i===index?0:1;
         return <Link key={title} to={to} draggable={false} className={'promo promo-'+i}
-          data-position={position} tabIndex={position?-1:0} aria-hidden={!!position}
+          data-position={position} data-moving={previous!==null} tabIndex={position?-1:0} aria-hidden={!!position}
           onClick={e=>{if(e.detail && dragged.current) e.preventDefault()}}>
           <div><strong>{title}</strong><span>{copy} <ArrowLeft size={16}/></span></div>
           <i aria-hidden="true"/>
@@ -65,7 +88,7 @@ export function ProductOffers({Link}) {
       })}
       <div className="promo-dots" onPointerDown={e=>e.stopPropagation()}>
         {services.map(([title],i)=><button key={title} aria-label={title} aria-pressed={index===i}
-          onClick={()=>{setIndex(i);setPaused(true)}}/>)}
+          onClick={()=>{if(i!==index) move(i-index)}}/>)}
       </div>
     </div>
   </section>;
