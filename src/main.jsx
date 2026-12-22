@@ -234,11 +234,13 @@ function Home({data}) {
       <Reveal className="section-head"><div><h2 id="trends-heading">الأكثر رواجًا</h2><p>تشكيلة من المتاجر الليبية، في مكان واحد.</p></div><Link to="/trending" className="text-link">شوف التشكيلة <ArrowLeft size={16}/></Link></Reveal>
       {data.data?<Grid products={data.data.products.slice(0,8)} shops={data.data.shops}/>:<Busy error={data.error} message="جارٍ تحميل المنتجات…"><LoadingProducts/></Busy>}
     </section>
-    <section className="story-feature">
-      <Reveal className="wrap editorial">
-        <div className="editorial-photo"><img alt="أغراض منزلية مختارة" src="/media/coffee.jpg" loading="lazy"/><img alt="تفاصيل من تشكيلة رونق" src="/media/bag.jpg" loading="lazy"/></div>
-        <div><h2>من تجّار بلادنا.<br/>إلى باب بيتك.</h2><p>بدأ رونق من فكرة بسيطة: نخلي التسوّق من المحلات الليبية أسهل، ونقرّب كل تاجر من زباينه.</p><Link to="/about" className="button">اقرأ قصتنا <ArrowLeft size={18}/></Link></div>
-      </Reveal>
+    <section className="story-feature" aria-labelledby="story-title">
+      <div className="story-stage">
+        <h2 id="story-title"><span>من تجّار بلادنا</span>{' '}<span>إلى باب بيتك</span></h2>
+        <img src="/media/runaq-collection.webp" width="1536" height="1024" alt="حقيبة وسماعات وعطر وحذاء أمام كيس تسوّق أخضر" loading="lazy" decoding="async"/>
+      </div>
+      <p className="story-copy">جمعنالك محلات ليبية في مكان واحد، باش تلقى اللي تبيه وتتواصل مع التاجر من بيتك.</p>
+      <Link to="/about" className="button">اقرأ قصتنا <ArrowLeft size={18}/></Link>
     </section>
     <section className="wrap section more-products"><Reveal className="section-head"><h2>اكتشف المزيد</h2><Link to="/catalog" className="text-link">عرض الكل <ArrowLeft size={16}/></Link></Reveal>{data.data&&<Grid products={data.data.products.slice(8,16)} shops={data.data.shops}/>}</section>
   </>;
