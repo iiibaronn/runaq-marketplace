@@ -4,7 +4,7 @@ import { TabBar } from 'glisse';
 import 'glisse/styles.css';
 import {
   ArrowLeft, Camera, ChevronRight, CircleUserRound, Gem, Heart, House,
-  LayoutGrid, Maximize2, ZoomIn, ZoomOut, Leaf, Lightbulb, Mail, MapPin, MessageCircle, Search, Shirt, ShoppingBag, Sparkles, Store, UserRound, X,
+  LayoutGrid, Maximize2, ZoomIn, ZoomOut, Lightbulb, Mail, MapPin, MessageCircle, Search, Shirt, ShoppingBag, Sparkles, Store, UserRound, X,
 } from 'lucide-react';
 import { categories, cities } from '../catalog.mjs';
 import { waSupport, api, Brand, Busy, Empty, ErrorText, Footer, formatPrice, LoadingLines, LoadingProducts, Notice, ProductCard, Reveal, useData } from './ui.jsx';
@@ -145,7 +145,6 @@ function App() {
   else if (path==='/dashboard') page=<Dashboard {...accountProps}/>;
   else page=<div className="wrap page"><Empty>الصفحة غير موجودة.</Empty><Link className="button" to="/">العودة للرئيسية</Link></div>;
   return <>
-    <div className="welcome">أهلاً بيك في رونق، سوقك الليبي من بيتك <Leaf size={13}/></div>
     <header className="header"><div className="wrap header-row">
       <Link to="/" aria-label="رونق الرئيسية"><Brand/></Link>
       <nav className="header-nav" aria-label="روابط الموقع"><Link to="/catalog">الأقسام</Link><Link to="/trending">الأكثر رواجًا</Link><Link to="/about">من نحن</Link></nav>
@@ -166,41 +165,14 @@ function App() {
 }
 
 function Hero() {
-  const video=useRef(null);
-  useEffect(()=>{
-    const media=video.current;
-    const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-    let visible=false;
-    const playback=()=>{
-      if (visible && !reduced.matches && !document.hidden) media.play().catch(()=>{});
-      else media.pause();
-    };
-    const observer=new IntersectionObserver(([entry])=>{
-      visible=entry.isIntersecting;
-      playback();
-    },{threshold:.05});
-    observer.observe(media);
-    reduced.addEventListener('change',playback);
-    document.addEventListener('visibilitychange',playback);
-    return ()=>{
-      observer.disconnect();
-      reduced.removeEventListener('change',playback);
-      document.removeEventListener('visibilitychange',playback);
-      media.pause();
-    };
-  },[]);
   return <section className="hero" aria-labelledby="welcome-heading">
-    <div className="campaign-media">
-      <img src="/media/runaq-welcome.webp" alt="رونق RUNAQ" width="1200" height="900" fetchPriority="high"/>
-      <video ref={video} muted loop playsInline preload="none" poster="/media/runaq-welcome.webp" aria-hidden="true">
-        <source src="/media/runaq-welcome.mp4" type="video/mp4"/>
-      </video>
+    <div className="hero-copy">
+      <h1 id="welcome-heading"><span>جمعنالك كل شيء</span>{' '}<span>في مكان واحد.</span></h1>
+      <p>اكتشف منتجات من متاجر ليبية واطلبها من بيتك.</p>
+      <Link to="/catalog" className="button">تسوّق الآن <ArrowLeft size={20}/></Link>
     </div>
-    <div className="hero-stripe">
-      <div><h1 id="welcome-heading">جمعنالك كل شيء<br/>في مكان واحد.</h1>
-        <p>تسوّق من بيتك من متاجر ليبية، وكل شيء يوصلك لعندك.</p>
-      </div>
-      <Link to="/catalog" className="button">تسوّق الآن <ArrowLeft size={19}/></Link>
+    <div className="hero-art">
+      <img src="/media/runaq-boutique.webp" alt="حقيبة خضراء مع عطر ومزهرية وفنجان قهوة" width="1536" height="1024" fetchPriority="high"/>
     </div>
   </section>;
 }
@@ -225,7 +197,8 @@ function Grid({products,shops}) {
 }
 function Home({data}) {
   return <>
-    <div className="wrap landing"><Hero/><ProductOffers data={data.data} loading={!data.data&&!data.error} Link={Link}/></div>
+    <Hero/>
+    <div className="wrap landing"><ProductOffers data={data.data} loading={!data.data&&!data.error} Link={Link}/></div>
     <div className="wrap section">
       <Reveal className="section-head"><h2 id="browse-heading">تسوّق حسب القسم</h2><Link to="/catalog" className="text-link">كل المنتجات <ArrowLeft size={16}/></Link></Reveal>
     </div>
