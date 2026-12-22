@@ -220,6 +220,11 @@ html:has(.category-list){scroll-padding-top:calc(82px + env(safe-area-inset-top,
 .story-stage h2{font:500 min(11.4cqw,82px)/1.48 var(--campaign);margin:0;color:inherit}
 .story-stage h2 span{display:block;padding-inline:5%;text-wrap:balance;letter-spacing:normal}
 .story-stage h2 span+span{font-size:1.07em;color:#126449}
+.story-route{display:flex;align-items:center;justify-content:center;gap:7px;margin:6px auto 12px;width:min(71%,342px);position:relative;z-index:1}
+.story-route>svg{flex:1;min-width:0;overflow:visible}
+.story-route>span{display:grid;place-items:center;width:38px;height:38px;flex:none;border:1px solid #ffffffaf;border-radius:50%;background:var(--pine);color:white;box-shadow:0 4px 12px #0c513622}
+.story-route[data-arrived="false"] .route-home{background:#effaf4;color:#185841;border-color:#bad8c9}
+@media(prefers-reduced-motion:no-preference){.story-route .route-home{transition:background-color .22s,color .22s}}
 .story-visual{position:relative;isolation:isolate;margin-block:6px}
 .story-ribbon{
  position:absolute;inset:-12% 0;z-index:-1;pointer-events:none;

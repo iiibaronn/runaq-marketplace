@@ -200,8 +200,12 @@ function rankedProducts(data) {
 }
 function StoryBackdrop(){
   const ribbon=useRef(null);
+  const route=useRef(null), line=useRef(null), dot=useRef(null);
+  const curve='M202 20 C158 -8 140 46 104 20 S48 0 2 20';
   useEffect(()=>{
     const el=ribbon.current;
+    const path=line.current, length=path.getTotalLength();
+    let last=-1;
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
     let frame=0;
     function paint(){
@@ -209,8 +213,18 @@ function StoryBackdrop(){
       const {top,height}=el.getBoundingClientRect();
       const distance=Math.min(height,innerHeight*.50);
       const progress=reduced.matches?1:Math.max(0,Math.min(1,(innerHeight-top-36)/distance));
+      const y=route.current.getBoundingClientRect().top;
+      const travel=reduced.matches?1:Math.max(0,Math.min(1,(innerHeight*.81-y)/Math.min(240,innerHeight*.29)));
       el.style.setProperty('--reveal',100*(1-progress)+'%');
+      if(travel!==last){
+        last=travel;
+        const point=path.getPointAtLength(length*travel);
+        path.style.strokeDashoffset=String(length*(1-travel));
+        dot.current.setAttribute('transform','translate('+point.x+' '+point.y+')');
+        route.current.dataset.arrived=String(travel>=.99);
+      }
     }
+    path.style.strokeDasharray=String(length);
     function schedule(){if(!frame) frame=requestAnimationFrame(paint)}
     paint();
     window.addEventListener('scroll',schedule,{passive:true});
@@ -226,7 +240,20 @@ function StoryBackdrop(){
       cancelAnimationFrame(frame);
     };
   },[]);
-  return <div className="story-visual">
+  return <>
+    <div className="story-route" dir="rtl" ref={route} aria-hidden="true">
+      <span><Store size={21} strokeWidth={1.7}/></span>
+      <svg viewBox="0 0 204 40" fill="none" strokeLinecap="round">
+        <path d={curve} stroke="#719e8b" strokeWidth="2" strokeDasharray="2 6"/>
+        <path ref={line} d={curve} stroke="#147457" strokeWidth="2.6"/>
+        <g ref={dot}>
+          <circle r="8" fill="#319b6940"/>
+          <circle r="4.5" fill="#107152" stroke="white" strokeWidth="1.6"/>
+        </g>
+      </svg>
+      <span className="route-home"><House size={21} strokeWidth={1.7}/></span>
+    </div>
+    <div className="story-visual">
     <div ref={ribbon} className="story-ribbon" aria-hidden="true">
       <svg viewBox="0 0 1000 500" preserveAspectRatio="none">
         <defs>
@@ -248,7 +275,8 @@ function StoryBackdrop(){
       </svg>
     </div>
     <div className="story-store" aria-hidden="true"/>
-  </div>;
+    </div>
+  </>;
 }
 
 function Home({data}) {
