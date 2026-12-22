@@ -105,11 +105,12 @@ export function ProductCard({product,store,Link}) {
       <Link to={'/product/'+product.id+'?store='+encodeURIComponent(product.store)} className="circle" aria-label={'عرض '+product.name}><ArrowLeft size={17}/></Link></div>
   </Reveal>;
 }
-export function Footer({Link}) {
+export function Footer({Link,onSuggest}) {
   return <footer className="footer">
     <div className="wrap">
       <div className="footer-grid">
-        <div><Link to="/" aria-label="رونق الرئيسية"><Brand/></Link><p>تسوّق من بيتك، وخلي طلبك يوصل لعندك.</p></div>
+        <div><Link to="/" aria-label="رونق الرئيسية"><Brand/></Link><p>تسوّق من بيتك، وخلي طلبك يوصل لعندك.</p>
+          <button type="button" className="button secondary idea-footer" aria-haspopup="dialog" onClick={onSuggest}>شاركنا اقتراحك <ArrowLeft size={17}/></button></div>
         <div><h3>رونق</h3><Link to="/about">قصتنا ومن نحن</Link><Link to="/catalog">تصفّح المنتجات</Link><Link to="/auth?role=seller&mode=signup">افتح متجرك</Link></div>
         <div><h3>تواصل معنا</h3><a href="tel:+218944111082"><Phone size={16}/><bdi>0944111082</bdi></a><a href="mailto:runaqstoree@gmail.com"><Mail size={16}/><bdi>runaqstoree@gmail.com</bdi></a><a href={waSupport} target="_blank" rel="noreferrer"><MessageCircle size={16}/>واتساب رونق</a></div>
       </div>

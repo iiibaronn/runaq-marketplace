@@ -4,10 +4,10 @@ import { TabBar } from 'glisse';
 import 'glisse/styles.css';
 import {
   ArrowLeft, Camera, ChevronRight, CircleUserRound, Gem, Heart, House,
-  LayoutGrid, Leaf, MapPin, MessageCircle, Search, Shirt, ShoppingBag, Sparkles, Store, UserRound, X,
+  LayoutGrid, Leaf, Lightbulb, Mail, MapPin, MessageCircle, Search, Shirt, ShoppingBag, Sparkles, Store, UserRound, X,
 } from 'lucide-react';
 import { categories, cities } from '../catalog.mjs';
-import { api, Brand, Busy, Empty, ErrorText, Footer, formatPrice, LoadingLines, LoadingProducts, Notice, ProductCard, Reveal, useData } from './ui.jsx';
+import { waSupport, api, Brand, Busy, Empty, ErrorText, Footer, formatPrice, LoadingLines, LoadingProducts, Notice, ProductCard, Reveal, useData } from './ui.jsx';
 import { Account, Auth, Dashboard, Reset } from './account.jsx';
 import { ProductOffers } from './offers.jsx';
 import './style.css';
@@ -72,7 +72,42 @@ function installPressFeedback() {
   };
 }
 
+function Suggestions({dialog}) {
+  const [idea,setIdea]=useState('');
+  const text=idea.trim();
+  const subject='اقتراح لتطوير رونق';
+  const message=encodeURIComponent(subject+'\n\n'+text);
+  return <dialog ref={dialog} className="suggestions" aria-labelledby="idea-title"
+    onClick={e=>{if(e.target===e.currentTarget) dialog.current.close();}}>
+    <div className="idea-body">
+      <div className="idea-top">
+        <span><Lightbulb size={24}/></span>
+        <button className="circle" type="button" aria-label="إغلاق الاقتراح" onClick={()=>dialog.current.close()}><X size={19}/></button>
+      </div>
+      <h2 id="idea-title">شن تحب نطوّر في رونق؟</h2>
+      <p>فكرتك تساعدنا نخلي التسوّق أسهل للكل.</p>
+      <label className="field" htmlFor="idea-text">اقتراحك</label>
+      <textarea id="idea-text" rows={4} maxLength={500} dir="auto" value={idea}
+        placeholder="مثلا، نبي نحفظ المنتجات اللي تعجبني في قائمة واحدة…"
+        onChange={e=>setIdea(e.target.value)} />
+      <small dir="ltr">{idea.length} / 500</small>
+      <div className="idea-actions">
+        {text ? <>
+          <a className="button" href={waSupport+'?text='+message} target="_blank" rel="noopener noreferrer"><MessageCircle size={18}/>متابعة عبر واتساب</a>
+          <a className="button secondary" href={'mailto:runaqstoree@gmail.com?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(text)}><Mail size={18}/>البريد</a>
+        </> : <>
+          <button type="button" className="button" disabled><MessageCircle size={18}/>متابعة عبر واتساب</button>
+          <button type="button" className="button secondary" disabled><Mail size={18}/>البريد</button>
+        </>}
+      </div>
+      <p className="idea-note">راجع رسالتك واضغط إرسال في واتساب أو تطبيق البريد لتصل لفريق رونق.</p>
+    </div>
+  </dialog>;
+}
+
 function App() {
+  const suggestions=useRef(null);
+  const suggest=()=>suggestions.current.showModal();
   useEffect(installPressFeedback,[]);
   const [location,setLocation]=useState(window.location.pathname+window.location.search);
   const [account,setAccount]=useState(undefined);
@@ -115,13 +150,15 @@ function App() {
       <Link to="/" aria-label="رونق الرئيسية"><Brand/></Link>
       <nav className="header-nav" aria-label="روابط الموقع"><Link to="/catalog">الأقسام</Link><Link to="/trending">الأكثر رواجًا</Link><Link to="/about">من نحن</Link></nav>
       <div className="header-actions">
+        <button className="circle idea-trigger" aria-label="اقترح تطويرا لرونق" title="شاركنا اقتراحك" aria-haspopup="dialog" onClick={suggest}><Lightbulb size={19}/></button>
         <button className="circle" aria-label={searchOpen?'إغلاق البحث':'فتح البحث'} aria-expanded={searchOpen} onClick={()=>setSearchOpen(!searchOpen)}>{searchOpen?<X size={18}/>:<Search size={18}/>}</button>
         <Link to="/account" className="circle header-account" aria-label="حسابي"><CircleUserRound size={19}/></Link>
         <Link to={account?.role==='seller'?'/dashboard':'/auth?role=seller&mode=signup'} className="button small merchant-action"><Store size={16}/>للتجّار</Link>
       </div>
     </div>{searchOpen&&<form className="wrap quick-search" onSubmit={e=>{e.preventDefault();routeTo('/catalog?q='+encodeURIComponent(query.trim()));}}><input aria-label="ابحث في رونق" autoFocus value={query} onChange={e=>setQuery(e.target.value)} placeholder="شن تدور عليه؟"/><button className="button">بحث</button></form>}</header>
     <main id="content">{page}</main>
-    <Footer Link={Link}/>
+    <Footer Link={Link} onSuggest={suggest}/>
+    <Suggestions dialog={suggestions}/>
     <nav className="dock" aria-label="التنقل السريع" data-theme="light">
       <TabBar className="dock-tab-bar" dir="ltr" aria-label="أقسام رونق" items={navItems} value={active} onValueChange={routeTo}/>
     </nav>
