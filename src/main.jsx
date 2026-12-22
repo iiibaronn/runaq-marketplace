@@ -198,6 +198,59 @@ function rankedProducts(data) {
   const products=new Map(data?.products.map(p=>[p.id,p]));
   return (data?.trending??[]).map(id=>products.get(id)).filter(Boolean);
 }
+function StoryBackdrop(){
+  const ribbon=useRef(null);
+  useEffect(()=>{
+    const el=ribbon.current;
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+    let frame=0;
+    function paint(){
+      frame=0;
+      const {top,height}=el.getBoundingClientRect();
+      const distance=Math.min(height,innerHeight*.50);
+      const progress=reduced.matches?1:Math.max(0,Math.min(1,(innerHeight-top-36)/distance));
+      el.style.setProperty('--reveal',100*(1-progress)+'%');
+    }
+    function schedule(){if(!frame) frame=requestAnimationFrame(paint)}
+    paint();
+    window.addEventListener('scroll',schedule,{passive:true});
+    window.addEventListener('resize',schedule);
+    reduced.addEventListener('change',schedule);
+    const observer=new ResizeObserver(schedule);
+    observer.observe(document.body);
+    return ()=>{
+      window.removeEventListener('scroll',schedule);
+      window.removeEventListener('resize',schedule);
+      reduced.removeEventListener('change',schedule);
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  },[]);
+  return <div className="story-visual">
+    <div ref={ribbon} className="story-ribbon" aria-hidden="true">
+      <svg viewBox="0 0 1000 500" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="jade-fold" x1="35%" y1="0%" x2="60%" y2="100%">
+            <stop stopColor="#082e29"/><stop offset=".24" stopColor="#0f5243"/>
+            <stop offset=".49" stopColor="#398668"/><stop offset=".73" stopColor="#14604c"/>
+            <stop offset="1" stopColor="#082e29"/>
+          </linearGradient>
+          <linearGradient id="jade-rim">
+            <stop stopColor="#bcead0" stopOpacity=".25"/><stop offset=".24" stopColor="#edffdf"/>
+            <stop offset=".5" stopColor="#8cc6a0" stopOpacity=".25"/>
+            <stop offset=".82" stopColor="#efffe5"/><stop offset="1" stopColor="#8acdae" stopOpacity=".3"/>
+          </linearGradient>
+          <path id="jade-band" d="M-5 244 C290 54 700 185 1005 6 L1005 256 C710 446 300 315 -5 494 Z"/>
+        </defs>
+        <use href="#jade-band" fill="#093b30" y="6"/>
+        <use href="#jade-band" fill="url(#jade-fold)" stroke="url(#jade-rim)" strokeWidth="1.7" vectorEffect="non-scaling-stroke"/>
+        <path d="M-5 249 C290 59 700 190 1005 11" stroke="url(#jade-rim)" opacity=".34" strokeWidth="7" fill="none"/>
+      </svg>
+    </div>
+    <div className="story-store" aria-hidden="true"/>
+  </div>;
+}
+
 function Home({data}) {
   const leaders=rankedProducts(data.data).slice(0,8);
   const rest=data.data?.products.filter(p=>!leaders.includes(p));
@@ -215,7 +268,7 @@ function Home({data}) {
     <section className="story-feature" aria-labelledby="story-title">
       <div className="story-stage">
         <h2 id="story-title"><span>من تجّار بلادنا</span>{' '}<span>إلى باب بيتك</span></h2>
-        <div className="story-store" aria-hidden="true"/>
+        <StoryBackdrop/>
       </div>
       <p className="story-copy">جمعنالك محلات ليبية في مكان واحد، باش تلقى اللي تبيه وتتواصل مع التاجر من بيتك.</p>
       <Link to="/about" className="button">اقرأ قصتنا <ArrowLeft size={18}/></Link>
