@@ -166,14 +166,13 @@ function App() {
 
 function Hero() {
   return <section className="hero" aria-labelledby="welcome-heading">
-    <div className="hero-copy">
-      <h1 id="welcome-heading"><span>جمعنالك كل شيء</span>{' '}<span>في مكان واحد.</span></h1>
-      <p>اكتشف منتجات من متاجر ليبية واطلبها من بيتك.</p>
-      <Link to="/catalog" className="button">تسوّق الآن <ArrowLeft size={20}/></Link>
-    </div>
-    <div className="hero-art">
-      <img src="/media/runaq-boutique.webp" alt="حقيبة خضراء مع عطر ومزهرية وفنجان قهوة" width="1536" height="1024" fetchPriority="high"/>
-    </div>
+    <svg className="hero-waves" viewBox="0 0 1000 440" preserveAspectRatio="none" aria-hidden="true">
+      {Array.from({length:24},(_,i)=><path key={i} d={`M-10 ${125+i*8} Q180 ${180+i*12} 235 490 M1010 ${250-i*9} Q820 ${210-i*13} 765 -50`} fill="none" stroke="#16835b" strokeOpacity=".14"/>)}
+    </svg>
+    <div className="hero-mark">رونق</div>
+    <h1 id="welcome-heading"><span>جمعنالك كل شيء</span>{' '}<span>في مكان واحد.</span></h1>
+    <p>أزياء وإكسسوارات وإلكترونيات من محلات ليبية</p>
+    <Link to="/catalog" className="button">تسوّق الآن <ArrowLeft size={20}/></Link>
   </section>;
 }
 
@@ -198,7 +197,7 @@ function Grid({products,shops}) {
 function Home({data}) {
   return <>
     <Hero/>
-    <div className="wrap landing"><ProductOffers data={data.data} loading={!data.data&&!data.error} Link={Link}/></div>
+    <div className="wrap landing"><ProductOffers Link={Link}/></div>
     <div className="wrap section">
       <Reveal className="section-head"><h2 id="browse-heading">تسوّق حسب القسم</h2><Link to="/catalog" className="text-link">كل المنتجات <ArrowLeft size={16}/></Link></Reveal>
     </div>
@@ -210,7 +209,7 @@ function Home({data}) {
     <section className="story-feature" aria-labelledby="story-title">
       <div className="story-stage">
         <h2 id="story-title"><span>من تجّار بلادنا</span>{' '}<span>إلى باب بيتك</span></h2>
-        <img src="/media/runaq-collection.webp" width="1536" height="1024" alt="حقيبة وسماعات وعطر وحذاء أمام كيس تسوّق أخضر" loading="lazy" decoding="async"/>
+        <div className="story-store" aria-hidden="true"/>
       </div>
       <p className="story-copy">جمعنالك محلات ليبية في مكان واحد، باش تلقى اللي تبيه وتتواصل مع التاجر من بيتك.</p>
       <Link to="/about" className="button">اقرأ قصتنا <ArrowLeft size={18}/></Link>
