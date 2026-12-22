@@ -205,28 +205,55 @@ function StoryBackdrop(){
   useEffect(()=>{
     const el=ribbon.current;
     const path=line.current, length=path.getTotalLength();
-    let last=-1;
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-    let frame=0;
-    function paint(){
+    const clamp=value=>Math.max(0,Math.min(1,value));
+    let frame=0, previous=0, dirty=true;
+    let progress, travel, target=0, destination=0;
+    let viewport=innerHeight, width=innerWidth;
+    function paint(time){
       frame=0;
-      const {top,height}=el.getBoundingClientRect();
-      const distance=Math.min(height,innerHeight*.50);
-      const progress=reduced.matches?1:Math.max(0,Math.min(1,(innerHeight-top-36)/distance));
-      const y=route.current.getBoundingClientRect().top;
-      const travel=reduced.matches?1:Math.max(0,Math.min(1,(innerHeight*.81-y)/Math.min(240,innerHeight*.29)));
-      el.style.setProperty('--reveal',100*(1-progress)+'%');
-      if(travel!==last){
-        last=travel;
+      if(dirty){
+        dirty=false;
+        // Keep the range stable while the mobile address bar slides away.
+        if(width!==innerWidth || Math.abs(viewport-innerHeight)>160 || !matchMedia('(pointer:coarse)').matches){
+          viewport=innerHeight;
+          width=innerWidth;
+        }
+        const {top,height}=el.getBoundingClientRect();
+        const y=route.current.getBoundingClientRect().top;
+        target=clamp((viewport-top-50)/Math.min(height,viewport*.48));
+        destination=clamp((viewport*.81-y)/Math.min(240,viewport*.29));
+      }
+      const dt=previous?Math.min(36,time-previous):16;
+      previous=time;
+      const ease=1-Math.exp(-dt/65);
+      function approach(value,goal){
+        if(reduced.matches) return 1;
+        if(value===undefined || Math.abs(goal-value)<.001) return goal;
+        return value+(goal-value)*ease;
+      }
+      const next=approach(progress,target), position=approach(travel,destination);
+      if(next!==progress){
+        progress=next;
+        el.style.setProperty('--progress',(100*progress).toFixed(3)+'%');
+      }
+      if(position!==travel){
+        travel=position;
         const point=path.getPointAtLength(length*travel);
         path.style.strokeDashoffset=String(length*(1-travel));
         dot.current.setAttribute('transform','translate('+point.x+' '+point.y+')');
-        route.current.dataset.arrived=String(travel>=.99);
+        const arrived=String(travel>=.99);
+        if(route.current.dataset.arrived!==arrived) route.current.dataset.arrived=arrived;
       }
+      if(!reduced.matches && (progress!==target || travel!==destination))
+        frame=requestAnimationFrame(paint);
     }
     path.style.strokeDasharray=String(length);
-    function schedule(){if(!frame) frame=requestAnimationFrame(paint)}
-    paint();
+    function schedule(){
+      dirty=true;
+      if(!frame) frame=requestAnimationFrame(paint);
+    }
+    paint(performance.now());
     window.addEventListener('scroll',schedule,{passive:true});
     window.addEventListener('resize',schedule);
     reduced.addEventListener('change',schedule);

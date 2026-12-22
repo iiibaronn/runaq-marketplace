@@ -143,11 +143,16 @@ body:has(.landing) .header{background:transparent;border-color:transparent}
 .text-link,.plain{display:inline-flex;align-items:center;gap:6px;color:var(--pine);font-weight:600;background:none;border:0;padding:0}
 .text-link{min-height:34px}
 @media screen {
+ html:has(.landing, .catalog-search, .merchant-profile, .product-detail){background:#d9eee6}
  body:has(.landing, .catalog-search, .merchant-profile, .product-detail){
    background:transparent;isolation:isolate;
  }
  body:has(.landing, .catalog-search, .merchant-profile, .product-detail)::before{
-   content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+   /* Extend the canvas under Safari's expanding and collapsing toolbars. */
+   content:"";position:fixed;inset:-64px 0 auto;z-index:-1;pointer-events:none;
+   height:calc(100vh + 168px);
+   height:calc(100lvh + 168px);
+   transform:translateZ(0);
    background:radial-gradient(ellipse 85% 75% at 53% 109%,#b9e9d5,transparent 78%),
      radial-gradient(ellipse 85% 85% at 104% 87%,#c2e5f6,transparent 83%),
      radial-gradient(ellipse 76% 66% at -4% 93%,#f0dadc,transparent 85%),
@@ -228,9 +233,14 @@ html:has(.category-list){scroll-padding-top:calc(82px + env(safe-area-inset-top,
 .story-visual{position:relative;isolation:isolate;margin-block:6px}
 .story-ribbon{
  position:absolute;inset:-12% 0;z-index:-1;pointer-events:none;
- clip-path:polygon(100% 0,100% 100%,calc(var(--reveal,0%) * 1.15 - 15%) 100%,var(--reveal,0%) 0);
+ /* Feather the moving edge and leave the SVG artwork stationary. */
+ --wipe:linear-gradient(105deg,transparent 40%,#000 60%);
+ -webkit-mask:var(--wipe) var(--progress,100%) 50% / 300% 100% no-repeat;
+ mask:var(--wipe) var(--progress,100%) 50% / 300% 100% no-repeat;
+ padding-block:20px;margin-block:-20px;
+ transform:translateZ(0);
 }
-.story-ribbon svg{width:100%;height:100%;display:block;overflow:visible;filter:drop-shadow(0 11px 10px #063b302b)}
+.story-ribbon svg{width:100%;height:100%;display:block;overflow:visible;filter:drop-shadow(0 7px 6px #063b302b)}
 .story-store{width:min(58%,408px);aspect-ratio:1;margin:auto;background:url("/media/services.webp") 0 0/200% 200% no-repeat;filter:drop-shadow(0 12px 10px #031f1b44)}
 .story-copy{position:relative;max-width:36em;margin:clamp(16px,2.4vw,32px) auto 22px;padding:0 20px;font-size:clamp(1.06rem,2vw,1.42rem);text-wrap:balance;line-height:1.7}
 .more-products{padding-bottom:clamp(55px,7vw,90px)}
@@ -248,7 +258,7 @@ html:has(.category-list){scroll-padding-top:calc(82px + env(safe-area-inset-top,
  z-index:15;
  bottom:max(12px,env(safe-area-inset-bottom));
  left:50%;
- transform:translateX(-50%);
+ transform:translate3d(-50%,0,0);
  display:flex;
  max-width:calc(100% - 20px);
 }
@@ -265,10 +275,10 @@ html:has(.category-list){scroll-padding-top:calc(82px + env(safe-area-inset-top,
  font-family:var(--font);
 }
 .dock-tab-bar > .lg-tab-bar-glass.lg-glass{
- background-color:var(--glass-surface);
+ background-color:rgb(242 252 247 / .72);
  background-image:linear-gradient(160deg,var(--glass-highlight),var(--glass-lowlight) 65%),var(--lg-rim,none);
- -webkit-backdrop-filter:blur(19px) saturate(155%) brightness(1.08);
- backdrop-filter:blur(19px) saturate(155%) brightness(1.08);
+ -webkit-backdrop-filter:blur(11px) saturate(135%);
+ backdrop-filter:blur(11px) saturate(135%);
  box-shadow:inset 0 1px 1px var(--glass-edge),
             inset 0 0 0 1px var(--glass-edge),
             0 0 0 .5px var(--glass-edge-shadow),
