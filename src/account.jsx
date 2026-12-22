@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Clipboard, ExternalLink, Eye, EyeOff, FileText, LogOut, Package, Plus, RefreshCw, Settings2, ShoppingBag, UserRound } from 'lucide-react';
+import { ArrowLeft, ChartColumn, Clipboard, ExternalLink, Eye, EyeOff, FileText, LogOut, Package, Plus, RefreshCw, Settings2, ShoppingBag, UserRound } from 'lucide-react';
 import { localPhone } from '../phone.mjs';
 import { MAX_PHOTO_LENGTH, MAX_PRODUCT_PHOTOS, variants } from '../product-options.mjs';
 import { categories, cities, statuses } from '../catalog.mjs';
@@ -435,13 +435,35 @@ export function Dashboard(props) {
       <button className="button secondary" onClick={()=>action(async()=>{await navigator.clipboard.writeText(new URL('/store/'+store.slug,window.location.origin).href);setCopied(true);})}><Clipboard size={16}/>{copied?'تم النسخ':'انسخ رابط المتجر'}</button>
       <button className="button" onClick={()=>{setEdit({});setTab('products');}}><Plus size={18}/>أضف منتجًا</button>
     </div>
-    <div className="segmented account-tabs">{[['orders','الطلبات',ShoppingBag],['products','المنتجات',Package],['store','هوية المتجر والتوصيل',Settings2]].map(([key,label,Icon])=><button key={key} className={key===tab?'selected':''} onClick={()=>{setTab(key);setEdit(null);data.reload();}}><Icon size={16}/>{label}</button>)}</div>
+    <div className="segmented account-tabs">{[['orders','الطلبات',ShoppingBag],['products','المنتجات',Package],['weekly','آخر ٧ أيام',ChartColumn],['store','هوية المتجر والتوصيل',Settings2]].map(([key,label,Icon])=><button key={key} className={key===tab?'selected':''} onClick={()=>{setTab(key);setEdit(null);data.reload();}}><Icon size={16}/>{label}</button>)}</div>
     <ErrorText>{error}</ErrorText>
     {tab==='orders'&&<>
       <div className="section-head"><label className="field order-filter">الحالة<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">كل الطلبات</option>{statuses.map((s,i)=><option key={s} value={i}>{s}</option>)}</select></label><button className="button secondary" onClick={data.reload}><RefreshCw size={16}/>تحديث الطلبات</button></div>
       <OrderRows orders={orders.filter(o=>!filter||o.status===Number(filter))}>{o=>transition[o.status].length>0&&<label className="field">تغيير الحالة<select value={o.status} disabled={pending} onChange={e=>{const status=e.target.value;action(async()=>{await api('/seller/order',{id:o.id,status});data.reload();});}}><option value={o.status}>{statuses[o.status]}</option>{transition[o.status].map(i=><option key={i} value={i}>{statuses[i]}</option>)}</select></label>}</OrderRows>
     </>}
+    {tab==='weekly'&&<WeeklyReport products={products} orders={orders} data={data.data}/>}
     {tab==='products'&&(edit?<ProductEditor key={edit.id||'new'} id={edit.id} reload={data.reload} close={()=>setEdit(null)}/>:products.length?<div className="dashboard-products">{products.map(p=><article className="panel" key={p.id}>{p.image?<img src={p.image} alt=""/>:<Package/>}<div><h3>{p.name}</h3><p>{formatPrice(p.price)} · {p.hidden?'مخفي':p.published?'منشور في السوق':'في المتجر فقط'}</p></div><button className="button secondary" onClick={()=>setEdit({id:p.id})}>تعديل</button></article>)}</div>:<Empty>أضف منتجك الأول ليظهر في صفحة متجرك.</Empty>)}
     {tab==='store'&&<ShopForm store={store} reload={data.reload}/>}
   </div>;
+}
+
+function WeeklyReport({products,orders,data}){
+  const activity=new Map(data.weekly?.map(row=>[row.product,row]));
+  const confirmed=new Map();
+  for(const o of orders){
+    if(o.created>data.since && [1,2,3].includes(o.status))
+      confirmed.set(o.product,(confirmed.get(o.product)??0)+1);
+  }
+  const rows=products.map(p=>({id:p.id,name:p.name,views:0,contacts:0,...activity.get(p.id),orders:confirmed.get(p.id)??0}));
+  rows.sort((a,b)=>b.contacts-a.contacts||b.views-a.views);
+  return <section className="panel">
+    <h2>اهتمام الزبائن خلال آخر ٧ أيام</h2>
+    <p>نحسب الزائر مرة لكل منتج. طلب واتساب يعني تجهيز رابط الطلب، ولا يؤكد إرسال الرسالة. الطلبات المؤكدة تشمل ما أكّدته أو سلّمته للمندوب أو حصّلت قيمته.</p>
+    {rows.length?<div style={{overflowX:'auto',marginTop:18}}>
+      <table style={{width:'100%',textAlign:'right',borderSpacing:'8px 12px'}}>
+        <thead><tr><th>المنتج</th><th>زوّار</th><th>طلبات واتساب</th><th>طلبات مؤكدة</th></tr></thead>
+        <tbody>{rows.map(r=><tr key={r.id}><th scope="row">{r.name}</th><td>{r.views}</td><td>{r.contacts}</td><td>{r.orders}</td></tr>)}</tbody>
+      </table>
+    </div>:<p>أضف منتجات لمتابعة اهتمام الزبائن بها.</p>}
+  </section>;
 }

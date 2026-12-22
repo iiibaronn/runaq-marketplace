@@ -13,10 +13,10 @@ export const cities = [
 ];
 export const statuses = ['جديد', 'مؤكد', 'مع المندوب', 'تم التحصيل', 'مرتجع'];
 export const demoStores = [
-  { slug:'bayt', name:'بيت زيتون', display:'ريم المنصوري', accent:'#566a41', story:'قطع مختارة للبيت، مستوحاة من بساطة الحياة اليومية.', featured:1 },
-  { slug:'miraa', name:'مرآة', display:'مريم السنوسي', accent:'#704b51', story:'أزياء وتفاصيل صغيرة تختارينها لتشبهك.', featured:1 },
-  { slug:'athar', name:'أثر', display:'آية الشريف', accent:'#78583c', story:'عناية وعطور تحوّل روتينك إلى لحظة لك.', featured:0 },
-  { slug:'sawt', name:'صوت', display:'علي العرفي', accent:'#3c5963', story:'اختيارات عملية للصوت والتصوير.', featured:0 },
+  { slug:'bayt', name:'بيت زيتون', display:'ريم المنصوري', accent:'#566a41', story:'قطع مختارة للبيت، مستوحاة من بساطة الحياة اليومية.' },
+  { slug:'miraa', name:'مرآة', display:'مريم السنوسي', accent:'#704b51', story:'أزياء وتفاصيل صغيرة تختارينها لتشبهك.' },
+  { slug:'athar', name:'أثر', display:'آية الشريف', accent:'#78583c', story:'عناية وعطور تحوّل روتينك إلى لحظة لك.' },
+  { slug:'sawt', name:'صوت', display:'علي العرفي', accent:'#3c5963', story:'اختيارات عملية للصوت والتصوير.' },
 ];
 export const demoProducts = [
   ['حقيبة جلدية صغيرة','bag','fashion',179,'miraa'], ['عطر العنبر','scent','beauty',138,'athar'],

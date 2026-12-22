@@ -131,6 +131,8 @@ function App() {
   const params=url.searchParams;
   const catalog=useData(['/','/catalog','/trending'].includes(path)||path.startsWith('/product/')?'/catalog':null);
   const active=path==='/'||path==='/trending'?path:path.startsWith('/account')||['/auth','/dashboard','/reset-password'].includes(path)?'/account':'/catalog';
+  const reloadCatalog=catalog.reload;
+  useEffect(()=>{if(catalog.data&&(path==='/'||path==='/trending')) reloadCatalog();},[path,reloadCatalog]);
   const accountProps={account,setAccount,go:routeTo,Link,params};
   let page;
   if (path==='/') page=<Home data={catalog}/>;
@@ -192,7 +194,13 @@ function Grid({products,shops}) {
   const bySlug=Object.fromEntries(shops.map(shop=>[shop.slug,shop]));
   return products.length?<div className="products">{products.map(product=><ProductCard key={product.id} {...{product,Link}} store={bySlug[product.store]}/>)}</div>:<Empty>ما فيش منتجات مطابقة.</Empty>;
 }
+function rankedProducts(data) {
+  const products=new Map(data?.products.map(p=>[p.id,p]));
+  return (data?.trending??[]).map(id=>products.get(id)).filter(Boolean);
+}
 function Home({data}) {
+  const leaders=rankedProducts(data.data).slice(0,8);
+  const rest=data.data?.products.filter(p=>!leaders.includes(p));
   return <>
     <Hero/>
     <div className="wrap landing"><ProductOffers Link={Link}/></div>
@@ -201,8 +209,8 @@ function Home({data}) {
     </div>
     <CategoryList/>
     <section className="wrap section" aria-labelledby="trends-heading">
-      <Reveal className="section-head"><div><h2 id="trends-heading">الأكثر رواجًا</h2><p>تشكيلة من المتاجر الليبية، في مكان واحد.</p></div><Link to="/trending" className="text-link">شوف التشكيلة <ArrowLeft size={16}/></Link></Reveal>
-      {data.data?<Grid products={data.data.products.slice(0,8)} shops={data.data.shops}/>:<Busy error={data.error} message="جارٍ تحميل المنتجات…"><LoadingProducts/></Busy>}
+      <Reveal className="section-head"><div><h2 id="trends-heading">الأكثر رواجًا</h2><p>حسب زيارات المنتجات وطلبات واتساب خلال آخر ٧ أيام.</p></div><Link to="/trending" className="text-link">شوف التشكيلة <ArrowLeft size={16}/></Link></Reveal>
+      {data.data?leaders.length?<Grid products={leaders} shops={data.data.shops}/>:<p>ما زلنا نجمع تفاعل هذا الأسبوع. اكتشف أحدث المنتجات بالأسفل.</p>:<Busy error={data.error} message="جارٍ تحميل المنتجات…"><LoadingProducts/></Busy>}
     </section>
     <section className="story-feature" aria-labelledby="story-title">
       <div className="story-stage">
@@ -212,18 +220,18 @@ function Home({data}) {
       <p className="story-copy">جمعنالك محلات ليبية في مكان واحد، باش تلقى اللي تبيه وتتواصل مع التاجر من بيتك.</p>
       <Link to="/about" className="button">اقرأ قصتنا <ArrowLeft size={18}/></Link>
     </section>
-    <section className="wrap section more-products"><Reveal className="section-head"><h2>اكتشف المزيد</h2><Link to="/catalog" className="text-link">عرض الكل <ArrowLeft size={16}/></Link></Reveal>{data.data&&<Grid products={data.data.products.slice(8,16)} shops={data.data.shops}/>}</section>
+    {rest?.length>0&&<section className="wrap section more-products"><Reveal className="section-head"><h2>اكتشف المزيد</h2><Link to="/catalog" className="text-link">عرض الكل <ArrowLeft size={16}/></Link></Reveal>{data.data&&<Grid products={rest.slice(0,8)} shops={data.data.shops}/>}</section>}
   </>;
 }
 function Catalog({data,category,query,trending}) {
   const [search,setSearch]=useState(query);
   useEffect(()=>setSearch(query),[query]);
-  const filtered=data.data?.products.filter(p=>(!categories[category]||p.category===category)&&(!query||p.name.includes(query)||categories[p.category].includes(query)));
+  const filtered=(trending?rankedProducts(data.data):data.data?.products)?.filter(p=>(!categories[category]||p.category===category)&&(!query||p.name.includes(query)||categories[p.category].includes(query)));
   return <div className="wrap page">
-    <div className="page-head"><h1>{trending?'الأكثر رواجًا':categories[category]||'تسوّق في رونق'}</h1><p>{trending?'منتجات المتاجر المشتركة أولاً، ثم المنتجات الأكثر طلبًا.':'اكتشف المنتجات، أو تصفّح حسب الصنف.'}</p></div>
+    <div className="page-head"><h1>{trending?'الأكثر رواجًا':categories[category]||'تسوّق في رونق'}</h1><p>{trending?'حسب اهتمام الزبائن خلال آخر ٧ أيام. طلب واتساب له وزن أكبر من المشاهدة، والظهور مجاني لكل المتاجر.':'اكتشف المنتجات، أو تصفّح حسب الصنف.'}</p></div>
     <form className="catalog-search" onSubmit={e=>{e.preventDefault();const p=new URLSearchParams();if(category)p.set('category',category);if(search.trim())p.set('q',search.trim());routeTo((trending?'/trending':'/catalog')+(p.size?'?'+p:''));}}><input aria-label="بحث عن منتج" value={search} onChange={e=>setSearch(e.target.value)} placeholder="ابحث عن منتج"/><button className="button"><Search size={17}/>بحث</button></form>
     {!trending&&<CategoryList catalog selected={category}/>}
-    <div className="catalog-grid">{data.data?<Grid products={filtered} shops={data.data.shops}/>:<Busy error={data.error} message="جارٍ تحميل المنتجات…"><LoadingProducts/></Busy>}</div>
+    <div className="catalog-grid">{data.data?trending&&!query&&!filtered.length?<p>ما زلنا نجمع تفاعل هذا الأسبوع. <Link className="text-link" to="/catalog">تصفّح كل المنتجات</Link></p>:<Grid products={filtered} shops={data.data.shops}/>:<Busy error={data.error} message="جارٍ تحميل المنتجات…"><LoadingProducts/></Busy>}</div>
   </div>;
 }
 function Merchant({slug,profile,account}) {
@@ -319,6 +327,9 @@ function Product({id,storeSlug,data,account,current}) {
   const slug=common?.store||storeSlug;
   const merchant=useData(slug?'/merchant/'+encodeURIComponent(slug)+'?product='+id:null);
   const product=merchant.data?.product;
+  useEffect(()=>{
+    if(product?.id===id) api('/interest',{product:id}).catch(()=>{});
+  },[product?.id,id]);
   const store=merchant.data?.store;
   const [selection,setSelection]=useState({name:account?.role==='buyer'?account.display:'',city:'',size:'',color:''});
   const [customCity,setCustomCity]=useState(false);

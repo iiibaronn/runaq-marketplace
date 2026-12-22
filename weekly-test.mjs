@@ -1,0 +1,46 @@
+import {Readable} from 'node:stream';
+import assert from 'node:assert/strict';
+import {mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+for(const k of ['DATABASE_URL','TURSO_DATABASE_URL','VERCEL']) delete process.env[k];
+process.env.RUNAQ_DB=mkdtempSync(tmpdir()+'/trends-')+'/test.db';
+const {handleApi}=await import('./marketplace.mjs');
+let now=Date.now(),cookie='';
+Date.now=()=>now;
+async function call(path,data,expected=200){
+ const req=Readable.from([Buffer.from(JSON.stringify(data??{}))]);
+ Object.assign(req,{method:data?'POST':'GET',url:'/api/'+path,headers:{'content-type':'application/json',cookie}});
+ let body;const res={setHeader(k,v){if(k.toLowerCase()==='set-cookie')cookie=v.split(';')[0]},end(val){body=JSON.parse(val)}};
+ await handleApi(req,res);
+ assert.equal(res.statusCode,expected,path+' '+body.error+' '+res.statusCode);
+ return body;
+}
+const user={role:'seller',shop:'local',display:'local',password:'ExamplePassword123',phone:'910000000'};
+await call('signup',user);
+const seller=cookie;
+for(const name of ['A','B']) await call('seller/product',{name,price:10,category:'home',published:true});
+const [a,b]=(await call('seller')).products.map(p=>p.id);
+const view=product=>call('interest',{product});
+await view(a);
+assert.deepEqual((await call('catalog')).trending,[]);
+cookie='';
+await view(1);
+assert.deepEqual((await call('catalog')).trending,[]);
+for(let i=0;i<3;i++){cookie='';await view(a);await view(a);}
+await view(b);
+await call('order',{product:b,checkout:crypto.randomUUID()},400);
+assert.deepEqual((await call('catalog')).trending,[a,b]);
+const order={product:b,checkout:crypto.randomUUID(),name:'local test',city:'local'};
+await call('order',order);await call('order',order);
+assert.deepEqual((await call('catalog')).trending,[b,a]);
+cookie=seller;
+const report=await call('seller');
+assert.deepEqual(report.weekly.find(x=>x.product===b),{product:b,views:1,contacts:1});
+assert.equal(report.weekly.find(x=>x.product===a).views,3);
+assert.equal(report.orders.length,1);
+cookie='';
+await call('signup',{...user,phone:'910000001'});
+assert.deepEqual((await call('seller')).weekly,[]);
+now+=7*86400000+10;
+assert.deepEqual((await call('catalog')).trending,[]);
+console.log('PASS: exclusion, repeat visits, order validation and retries, ranking, merchant isolation, expiry');

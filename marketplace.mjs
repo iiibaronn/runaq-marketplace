@@ -67,8 +67,8 @@ async function startSession(res,account,remember) {
 const sellerStore = a => one('SELECT * FROM @stores WHERE owner=?',requireRole(a,'seller').id);
 function storeView(store) {
   const display=store.display ?? demoStores.find(s=>s.slug===store.slug)?.display ?? store.name;
-  const {slug,name,accent,story,logo,featured,delivery,theme} = store;
-  return {slug,name,accent,story,logo,featured,theme,delivery:JSON.parse(delivery),display};
+  const {slug,name,accent,story,logo,delivery,theme} = store;
+  return {slug,name,accent,story,logo,theme,delivery:JSON.parse(delivery),display};
 }
 const productSummary='p.id,p.store,p.name,p.category,p.price,p.image,p.sizes,p.colors,p.description,p.hidden,p.published';
 function productView(row) {
@@ -233,6 +233,40 @@ async function reset(data,action,ip,defer) {
   return {ok:true};
 }
 
+const week=7*24*60*60*1000;
+let nextCleanup=0;
+async function interest(req,res,account,id,contact=false){
+  // Per-product pseudonyms. Keep one rolling record rather than a click log.
+  const now=Date.now();
+  let token=/(?:^|; *)rq_visit=([a-f0-9]{48})(?:;|$)/.exec(req.headers.cookie??'')?.[1];
+  if(!account && !token){
+    token=randomBytes(24).toString('hex');
+    res.setHeader('Set-Cookie','rq_visit='+token+'; Max-Age=604800; Path=/api; HttpOnly; SameSite=Lax'+secureCookie);
+  }
+  const visitor=sha(id+':'+(account?'member:'+account.id:'guest:'+token));
+  if(now>=nextCleanup){
+    nextCleanup=now+3600000;
+    await run('DELETE FROM @interest WHERE viewed<=?',now-week);
+  }
+  await run(`INSERT INTO @interest(product,visitor,viewed,contacted)
+    SELECT p.id,?,?,? FROM @products p JOIN @stores s ON s.slug=p.store
+    WHERE p.id=? AND s.owner<>? AND p.hidden=0
+    ON CONFLICT(product,visitor) DO UPDATE SET
+      viewed=CASE WHEN excluded.viewed>interest.viewed THEN excluded.viewed ELSE interest.viewed END,
+      contacted=CASE WHEN excluded.contacted>interest.contacted THEN excluded.contacted ELSE interest.contacted END`,
+    visitor,now,contact?now:0,id,account?.id??-1);
+}
+async function weeklyStats(store=null){
+  const since=Date.now()-week;
+  const rows=await all(`SELECT i.product,COUNT(*) AS views,
+    SUM(CASE WHEN i.contacted>? THEN 1 ELSE 0 END) AS contacts
+    FROM @interest i JOIN @products p ON i.product=p.id
+    WHERE i.viewed>? AND ${store?'p.store=?':'p.hidden=0 AND p.published=1'}
+    GROUP BY i.product`,since,since,...(store?[store]:[]));
+  return rows.map(row=>({product:row.product,views:Number(row.views),contacts:Number(row.contacts)}));
+}
+const score=row=>row.views+4*row.contacts;
+
 async function api(req,res,path,defer) {
   if (demoOnly && req.method==='POST') {
     fail(503,'حسابات رونق تحتاج ربط قاعدة البيانات بخدمة الاستضافة.');
@@ -245,9 +279,9 @@ async function api(req,res,path,defer) {
     if (path==='/api/session') return {account:await publicAccount(account)};
     if (path==='/api/catalog') {
       const shops=(await all(storesWithDisplay+' WHERE s.slug IN(SELECT store FROM @products WHERE hidden=0 AND published=1)')).map(storeView);
-      const products=(await all(`SELECT ${productSummary} FROM @products p JOIN @stores s ON p.store=s.slug WHERE p.published=1 AND p.hidden=0
-        ORDER BY s.featured DESC,(SELECT COUNT(*) FROM @orders o WHERE o.product=p.id AND o.status IN (1,2,3)) DESC,p.id DESC`)).map(productView);
-      return {shops,products};
+      const products=(await all(`SELECT ${productSummary} FROM @products p WHERE p.published=1 AND p.hidden=0 ORDER BY p.id DESC`)).map(productView);
+      const trending=(await weeklyStats()).sort((a,b)=>score(b)-score(a)||b.contacts-a.contacts||b.product-a.product).map(row=>row.product);
+      return {shops,products,trending};
     }
     const member=/^\/api\/merchant\/([a-z0-9-]+)$/.exec(path);
     if (member) {
@@ -266,12 +300,17 @@ async function api(req,res,path,defer) {
     }
     if (path==='/api/seller') {
       const store=await sellerStore(account);
-      return {store:{...storeView({...store,display:account.display}),whatsapp:store.whatsapp},products:await storeProducts(store.slug,true),orders:await listOrders('store',store.slug)};
+      return {weekly:await weeklyStats(store.slug),since:Date.now()-week,store:{...storeView({...store,display:account.display}),whatsapp:store.whatsapp},products:await storeProducts(store.slug,true),orders:await listOrders('store',store.slug)};
     }
     fail(404,'الصفحة غير موجودة.');
   }
   if (req.method!=='POST') fail(405,'طريقة الطلب غير مدعومة.');
   const data=await body(req,path==='/api/seller/product'?1800000:350000);
+  if (path==='/api/interest') {
+    await limit('interest:'+ip,120,60000);
+    await interest(req,res,account,productId(data.product));
+    return {ok:true};
+  }
   if (path==='/api/signup' || path==='/api/login') {
     await limit('auth:'+ip,40,600000);
     const role=roleValue(data.role);
@@ -361,6 +400,8 @@ async function api(req,res,path,defer) {
         `الإجمالي: ${(price+delivery)/1000} د.ل`,
       ]),
     ].join('\n');
+    // A validated WhatsApp handoff is intent, not proof of a sent message.
+    await interest(req,res,account,p.id,true).catch(()=>console.error('Interest recording unavailable'));
     return {id,url:'https://wa.me/'+recipient+'?text='+encodeURIComponent(message)};
   }
   if (path==='/api/seller/store') {

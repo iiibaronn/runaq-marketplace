@@ -10,7 +10,7 @@
     "dev": "vite",
     "build": "vite build",
     "start": "node server.mjs",
-    "subscription": "node scripts/subscription.mjs"
+    "test:weekly": "node weekly-test.mjs"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

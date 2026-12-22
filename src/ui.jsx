@@ -99,7 +99,6 @@ export function ProductCard({product,store,Link}) {
   return <Reveal as="article" className="product">
     <Link className="product-photo" to={'/product/'+product.id+'?store='+encodeURIComponent(product.store)} aria-label={product.name}>
       {product.image?<img src={product.image} alt="" loading="lazy" decoding="async" />:<ShoppingBag size={42} strokeWidth={1}/>}
-      {store?.featured===1&&<span className="product-badge">متجر مميّز</span>}
     </Link>
     <div className="product-meta"><div><Link className="product-store" to={'/merchant/'+product.store}>{store?.logo&&<img src={store.logo} alt="" loading="lazy"/>}{store?.name || categories[product.category]}</Link><h3><Link to={'/product/'+product.id+'?store='+encodeURIComponent(product.store)}>{product.name}</Link></h3><strong>{formatPrice(product.price)}</strong></div>
       <Link to={'/product/'+product.id+'?store='+encodeURIComponent(product.store)} className="circle" aria-label={'عرض '+product.name}><ArrowLeft size={17}/></Link></div>
