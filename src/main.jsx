@@ -4,7 +4,7 @@ import { TabBar } from 'glisse';
 import 'glisse/styles.css';
 import {
   ArrowLeft, Camera, ChevronRight, CircleUserRound, Gem, Heart, House,
-  LayoutGrid, Leaf, Lightbulb, Mail, MapPin, MessageCircle, Search, Shirt, ShoppingBag, Sparkles, Store, UserRound, X,
+  LayoutGrid, Maximize2, ZoomIn, ZoomOut, Leaf, Lightbulb, Mail, MapPin, MessageCircle, Search, Shirt, ShoppingBag, Sparkles, Store, UserRound, X,
 } from 'lucide-react';
 import { categories, cities } from '../catalog.mjs';
 import { waSupport, api, Brand, Busy, Empty, ErrorText, Footer, formatPrice, LoadingLines, LoadingProducts, Notice, ProductCard, Reveal, useData } from './ui.jsx';
@@ -290,6 +290,60 @@ function Merchant({slug,profile,account}) {
     <div className="section-head"><h2>المنتجات</h2></div><Grid products={products} shops={[store]}/>
   </div>;
 }
+function ProductGallery({photos,index,choose,name}) {
+  const viewer=useRef(null);
+  const imagePane=useRef(null);
+  const touch=useRef(null);
+  const [zoom,setZoom]=useState(false);
+  useEffect(()=>{
+    const pane=imagePane.current;
+    if(zoom&&pane) pane.scrollTo((pane.scrollWidth-pane.clientWidth)/2,(pane.scrollHeight-pane.clientHeight)/2);
+  },[zoom]);
+  const photo=photos[index];
+  const alt=name+(photo?.color?' · '+photo.color:'');
+  function step(delta) {
+    if(photos.length>1) choose((index+delta+photos.length)%photos.length);
+  }
+  function start(e) {
+    touch.current=e.touches.length===1?e.touches[0]:null;
+  }
+  function end(e) {
+    const origin=touch.current;
+    touch.current=null;
+    if(!origin || zoom) return;
+    const dx=e.changedTouches[0].clientX-origin.clientX;
+    const dy=e.changedTouches[0].clientY-origin.clientY;
+    if(Math.abs(dx)>45 && Math.abs(dx)>Math.abs(dy)*1.5) step(dx>0?1:-1);
+  }
+  const swipe=photos.length>1?{onTouchStart:start,onTouchEnd:end,onTouchCancel:()=>{touch.current=null;}}:{};
+  const thumbs=photos.length>1&&<div className="gallery-thumbs" role="group" aria-label="صور المنتج">
+    {photos.map((item,i)=><button type="button" key={i} aria-pressed={index===i}
+      aria-label={'الصورة '+(i+1)+(item.color?'، '+item.color:'')} onClick={()=>choose(i)}><img src={item.src} alt="" loading="lazy"/></button>)}
+  </div>;
+  return <div className="product-gallery">
+    <div className="photo-frame">
+      {photo?<button type="button" className="detail-photo" aria-label="عرض الصورة بحجم كبير" {...swipe} onClick={()=>viewer.current.showModal()}>
+        <img key={index} src={photo.src} alt={alt} fetchPriority="high"/>
+        <span className="photo-expand"><Maximize2 size={19}/></span>
+        {photos.length>1&&<bdi className="photo-count">{index+1} / {photos.length}</bdi>}
+      </button>:<div className="detail-photo"><ShoppingBag size={50}/></div>}
+    </div>
+    {thumbs}
+    {photo&&<dialog ref={viewer} className="photo-viewer" aria-label={name} onClose={()=>setZoom(false)}
+      onKeyDown={e=>{if(!zoom&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();step(e.key==='ArrowLeft'?1:-1);}}}>
+      <div className="viewer-bar">
+        <button type="button" className="circle" aria-label="إغلاق الصورة" onClick={()=>viewer.current.close()}><X size={20}/></button>
+        <span>{alt}</span>
+        <button type="button" className="circle" aria-label={zoom?'تصغير':'تكبير'} onClick={()=>setZoom(!zoom)}>{zoom?<ZoomOut size={20}/>:<ZoomIn size={20}/>}</button>
+      </div>
+      <div ref={imagePane} className={zoom?'viewer-image enlarged':'viewer-image'} key={String(zoom)+index} {...swipe}>
+        <img src={photo.src} alt={alt}/>
+      </div>
+      {!zoom&&thumbs}
+    </dialog>}
+  </div>;
+}
+
 function Product({id,storeSlug,data,account,current}) {
   const common=data.data?.products.find(p=>p.id===id);
   const slug=common?.store||storeSlug;
@@ -318,7 +372,7 @@ function Product({id,storeSlug,data,account,current}) {
   const photos=product.gallery ?? [];
   const matchedPhoto=selection.color?photos.findIndex(photo=>photo.color===selection.color):-1;
   const currentPhoto=photoIndex ?? Math.max(matchedPhoto,0);
-  const selectedPhoto=photos[currentPhoto];
+
   const update=e=>setSelection(old=>({...old,[e.target.name]:e.target.value}));
   function chooseCity(e) {
     const city=e.target.value;
@@ -343,17 +397,19 @@ function Product({id,storeSlug,data,account,current}) {
     } catch(e){setError(e.message);}
     finally{setBusy(false);}
   }
-  return <div className="wrap page">
-    <Link to={'/store/'+store.slug} className="text-link back"><ChevronRight size={17}/>{store.name}</Link>
+  return <div className="wrap page product-page">
+    <div className="product-trail">
+      <Link to={'/store/'+store.slug} className="text-link"><ChevronRight size={18}/>متجر {store.name}</Link>
+      <Link to={'/merchant/'+store.slug} className="product-store">{store.logo&&<img src={store.logo} alt=""/>}حساب التاجر</Link>
+    </div>
     <div className="product-detail">
-      <div className="product-gallery">
-        <div className="detail-photo">{selectedPhoto?<img src={selectedPhoto.src} alt={product.name+(selectedPhoto.color?' · '+selectedPhoto.color:'')}/>:<ShoppingBag size={50}/>}</div>
-        {photos.length>1&&<div className="gallery-thumbs" role="group" aria-label="صور المنتج">
-          {photos.map((photo,index)=><button type="button" key={photo.src} aria-pressed={currentPhoto===index}
-            aria-label={'الصورة '+(index+1)+(photo.color?'، '+photo.color:'')} onClick={()=>choosePhoto(index)}><img src={photo.src} alt="" loading="lazy"/></button>)}
-        </div>}
-      </div>
-      <section className="panel"><Link to={'/merchant/'+store.slug} className="product-store">{store.logo&&<img src={store.logo} alt=""/>}{store.name}</Link><h1>{product.name}</h1><p className="price">{formatPrice(product.price)}</p>{product.description&&<p>{product.description}</p>}
+      <ProductGallery photos={photos} index={currentPhoto} choose={choosePhoto} name={product.name}/>
+      <section className="panel product-info">
+        <header className="product-title">
+          <h1>{product.name}</h1>
+          <p className="price" aria-label={'السعر '+formatPrice(product.price)}>{formatPrice(product.price)}</p>
+        </header>
+        {product.description&&<div className="product-description"><h2>وصف المنتج</h2><p>{product.description}</p></div>}
         {order?<div className="form"><Notice>رسالة الطلب رقم {order.id} جاهزة. اضغط «إرسال» داخل واتساب.</Notice><a className="button" href={order.url}>افتح الرسالة في واتساب <MessageCircle size={18}/></a></div>:<form className="form" onSubmit={submit}>
           {product.sizes.length>0&&<label className="field">المقاس<select name="size" value={selection.size} onChange={update} required><option value="">اختر المقاس</option>{product.sizes.map(s=><option key={s}>{s}</option>)}</select></label>}
           {product.colors.length>0&&<fieldset className="product-colors">
@@ -363,6 +419,7 @@ function Product({id,storeSlug,data,account,current}) {
               <span>{color}</span>
             </label>)}</div>
           </fieldset>}
+          <h2 className="delivery-heading">بيانات التوصيل</h2>
           <label className="field">اسمك<input name="name" autoComplete="name" required value={selection.name} onChange={update}/></label>
           <label className="field">المدينة
             <select name="city" value={deliveryPending&&customCity?'other':selection.city} onChange={chooseCity} required>
