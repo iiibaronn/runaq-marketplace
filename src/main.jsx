@@ -7,7 +7,7 @@ import {
   LayoutGrid, Maximize2, ZoomIn, ZoomOut, Lightbulb, Mail, MapPin, MessageCircle, Search, Shirt, ShoppingBag, Sparkles, Store, UserRound, X,
 } from 'lucide-react';
 import { categories, cities } from '../catalog.mjs';
-import { waSupport, api, Brand, Busy, Empty, ErrorText, Footer, formatPrice, LoadingLines, LoadingProducts, Notice, ProductCard, Reveal, useData } from './ui.jsx';
+import { waSupport, api, Brand, RunaqMark, Busy, Empty, ErrorText, Footer, formatPrice, LoadingLines, LoadingProducts, Notice, ProductCard, Reveal, useData } from './ui.jsx';
 import { Account, Auth, Dashboard, Reset } from './account.jsx';
 import { ProductOffers } from './offers.jsx';
 import './style.css';
@@ -168,7 +168,7 @@ function App() {
 
 function Hero() {
   return <section className="hero" aria-labelledby="welcome-heading">
-    <div className="hero-mark" aria-label="رونق">رونق</div>
+    <div className="hero-mark"><RunaqMark/></div>
     <div className="hero-signature" dir="ltr" aria-hidden="true">RUNAQ</div>
     <h1 id="welcome-heading"><span>جمعنالك كل شيء</span>{' '}<span>في مكان واحد.</span></h1>
     <p>أزياء وإكسسوارات وإلكترونيات من محلات ليبية</p>

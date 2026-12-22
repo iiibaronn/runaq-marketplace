@@ -5,8 +5,14 @@ import { asciiDigits, formatLocalPhone, localPhone } from '../phone.mjs';
 
 export const formatPrice = value => new Intl.NumberFormat('ar-LY',{maximumFractionDigits:3}).format(value/1000)+' د.ل';
 export const waSupport = 'https://wa.me/218944111082';
+// Arabic wordmark typeset in Thmanyah Serif Display Medium.
+export function RunaqMark() {
+  return <svg className="runaq-mark" role="img" aria-label="رونق" viewBox="8 -681 1615 952" fill="currentColor">
+    <path d="M588 1V0H590C591 18 590 38 588 59C524 94 402 132 285 132C129 132 44 67 44 -47C44 -81 51 -126 65 -183L49 -185C30 -124 10 -44 10 30C10 202 115 269 262 269C372 269 489 231 562 180C588 126 604 70 610 0H633C665 0 682 -17 682 -49V-139H608C589 -324 502 -387 424 -387C318 -387 260 -270 260 -165C260 -77 294 1 389 1ZM277 -194C277 -227 318 -259 384 -259C454 -259 525 -223 563 -139H394C328 -139 277 -155 277 -194ZM560 -546C560 -547 560 -557 560 -558L488 -630L423 -564L357 -630L285 -557V-547L357 -474L423 -540L488 -474ZM817 -425H802L751 -305C795 -253 840 -191 854 -158C799 -147 735 -139 679 -139C647 -139 630 -122 630 -90V0C702 0 771 -18 827 -47L862 -143C875 -179 881 -215 879 -250L899 -298L821 -419C819 -421 818 -423 817 -425ZM844 -590C845 -590 845 -601 844 -602L767 -679L690 -601V-590L767 -513ZM1136 229C1233 123 1304 4 1304 -150C1304 -299 1237 -417 1133 -417C1048 -417 966 -336 966 -202C966 -99 1015 -40 1095 -40C1156 -40 1240 -70 1287 -122C1287 -118 1288 -114 1288 -109C1288 4 1148 121 943 137V152ZM1112 -167C1022 -167 981 -189 981 -226C981 -265 1029 -289 1080 -289C1150 -289 1229 -246 1266 -184C1234 -176 1172 -167 1112 -167ZM1451 -269C1502 -206 1561 -133 1580 -77C1536 47 1416 122 1247 138V153L1439 231C1529 131 1600 -21 1600 -146C1600 -158 1599 -170 1597 -182L1621 -238L1516 -387H1501Z"/>
+  </svg>;
+}
 export function Brand() {
-  return <span className="brand"><span>رونق</span><b lang="en" dir="ltr">RUNAQ</b></span>;
+  return <span className="brand"><RunaqMark/><b lang="en" dir="ltr">RUNAQ</b></span>;
 }
 export async function api(path,data) {
   const r = await fetch('/api'+path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
