@@ -129,14 +129,15 @@ function App() {
   const url=new URL(location,window.location.origin);
   const path=url.pathname;
   const params=url.searchParams;
-  const catalog=useData(['/','/catalog','/trending'].includes(path)||path.startsWith('/product/')?'/catalog':null);
+  const category=Object.hasOwn(categories,params.get('category'))?params.get('category'):'';
+  const browseParams=new URLSearchParams({view:path==='/'?'home':path.slice(1),category,q:params.get('q')||'',page:params.get('page')||'1'});
+  const catalog=useData(['/','/catalog','/trending'].includes(path)?'/browse?'+browseParams:
+    path.startsWith('/product/')&&!params.get('store')?'/browse?id='+encodeURIComponent(path.split('/')[2]):null);
   const active=path==='/'||path==='/trending'?path:path.startsWith('/account')||['/auth','/dashboard','/reset-password'].includes(path)?'/account':'/catalog';
-  const reloadCatalog=catalog.reload;
-  useEffect(()=>{if(catalog.data&&(path==='/'||path==='/trending'||path==='/catalog')) reloadCatalog();},[path,reloadCatalog]);
   const accountProps={account,setAccount,go:routeTo,Link,params};
   let page;
   if (path==='/') page=<Home data={catalog}/>;
-  else if (['/catalog','/trending'].includes(path)) page=<Catalog data={catalog} category={params.get('category')} query={params.get('q')||''} trending={path==='/trending'}/>;
+  else if (['/catalog','/trending'].includes(path)) page=<Catalog data={catalog} category={category} query={params.get('q')||''} trending={path==='/trending'}/>;
   else if (path.startsWith('/merchant/')) page=<Merchant key={path} slug={path.split('/')[2]} profile account={account}/>;
   else if (path.startsWith('/store/')) page=<Merchant key={path} slug={path.split('/')[2]} account={account}/>;
   else if (path.startsWith('/product/')) page=<Product key={path} id={Number(path.split('/')[2])} storeSlug={params.get('store')} data={catalog} account={account} current={location}/>;
@@ -177,17 +178,17 @@ function Hero() {
   </section>;
 }
 
-function CategoryList({selected, catalog=false}) {
+function CategoryList({selected, catalog=false,query=''}) {
   const strip=useRef(null);
   useEffect(()=>{
     const current=strip.current?.querySelector('[aria-current="page"]');
     if(current) current.scrollIntoView({block:'nearest',inline:'center',behavior:'instant'});
   },[selected]);
   return <nav className={catalog?'category-list':'wrap category-list'} ref={strip} aria-label="أقسام المنتجات">
-    {catalog&&<Link className={selected?'category':'category current'} to="/catalog" aria-current={selected?undefined:'page'}><LayoutGrid size={19}/><span>الكل</span></Link>}
+    {catalog&&<Link className={selected?'category':'category current'} to={query?"/catalog?q="+encodeURIComponent(query):"/catalog"} aria-current={selected?undefined:'page'}><LayoutGrid size={19}/><span>الكل</span></Link>}
     {Object.entries(categories).map(([key,label])=>{
       const Icon=filters[key];
-      return <Link className={selected===key?'category current':'category'} key={key} to={'/catalog?category='+key} aria-current={selected===key?'page':undefined}><Icon size={21} strokeWidth={1.55}/><span>{label}</span></Link>;
+      return <Link className={selected===key?'category current':'category'} key={key} to={'/catalog?category='+key+(query?'&q='+encodeURIComponent(query):'')} aria-current={selected===key?'page':undefined}><Icon size={21} strokeWidth={1.55}/><span>{label}</span></Link>;
     })}
   </nav>;
 }
@@ -335,12 +336,38 @@ function Home({data}) {
 function Catalog({data,category,query,trending}) {
   const [search,setSearch]=useState(query);
   useEffect(()=>setSearch(query),[query]);
-  const filtered=(trending?rankedProducts(data.data):data.data?.products)?.filter(p=>(!categories[category]||p.category===category)&&(!query||p.name.includes(query)||categories[p.category].includes(query)));
+  const filtered=data.data?.products;
+  const page=data.data?.page||1;
+  const pageUrl=n=>(trending?'/trending':'/catalog')+'?'+new URLSearchParams({page:n,q:query,category});
   return <div className="wrap page">
     <div className="page-head"><h1>{trending?'الأكثر رواجًا':categories[category]||'تسوّق في رونق'}</h1><p>{trending?'حسب اهتمام الزبائن خلال آخر ٧ أيام. طلب واتساب له وزن أكبر من المشاهدة، والظهور مجاني لكل المتاجر.':'اكتشف المنتجات، أو تصفّح حسب الصنف.'}</p></div>
-    <form className="catalog-search" onSubmit={e=>{e.preventDefault();const p=new URLSearchParams();if(category)p.set('category',category);if(search.trim())p.set('q',search.trim());routeTo((trending?'/trending':'/catalog')+(p.size?'?'+p:''));}}><input aria-label="بحث عن منتج" value={search} onChange={e=>setSearch(e.target.value)} placeholder="ابحث عن منتج"/><button className="button"><Search size={17}/>بحث</button></form>
-    {!trending&&<CategoryList catalog selected={category}/>}
+    <form className="catalog-search" onSubmit={e=>{e.preventDefault();const p=new URLSearchParams();if(category)p.set('category',category);if(search.trim())p.set('q',search.trim());routeTo((trending?'/trending':'/catalog')+(p.size?'?'+p:''));}}><input aria-label="بحث عن منتج" value={search} onChange={e=>setSearch(e.target.value)} placeholder="اسم المنتج أو المتجر أو رقمه" maxLength={100}/><button className="button"><Search size={17}/>بحث</button></form>
+    {!trending&&<CategoryList catalog selected={category} query={query}/>}
+    {data.data&&<p role="status">{data.data.total} نتيجة</p>}
     <div className="catalog-grid">{data.data?trending&&!query&&!filtered.length?<p>ما زلنا نجمع تفاعل هذا الأسبوع. <Link className="text-link" to="/catalog">تصفّح كل المنتجات</Link></p>:<Grid products={filtered} shops={data.data.shops}/>:<Busy error={data.error} message="جارٍ تحميل المنتجات…"><LoadingProducts/></Busy>}</div>
+    {data.data&&(page>1||data.data.total>24)&&<nav className="inline" aria-label="صفحات المنتجات">
+      {page>1&&<Link className="button secondary" to={pageUrl(page-1)}>السابق</Link>}
+      <span>صفحة {page}</span>
+      {page*24<data.data.total&&<Link className="button" to={pageUrl(page+1)}>التالي</Link>}
+    </nav>}
+  </div>;
+}
+function ContactMerchant({slug,product}){
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  async function contact(){
+    setBusy(true);setError('');
+    try{
+      const {url}=await api('/contact',{slug,product});
+      window.location.assign(url);
+    }catch(e){setError(e.message);}
+    finally{setBusy(false);}
+  }
+  return <div className="form">
+    <button type="button" className="button secondary" onClick={contact} disabled={busy}>
+      <MessageCircle size={18}/>{busy?'جارٍ فتح واتساب…':'تواصل مع التاجر'}
+    </button>
+    <ErrorText>{error}</ErrorText>
   </div>;
 }
 function Merchant({slug,profile,account}) {
@@ -370,6 +397,7 @@ function Merchant({slug,profile,account}) {
         {store.story&&<p>{store.story}</p>}
       </div>
       <div className="profile-actions">
+        <ContactMerchant slug={slug}/>
         {account?.slug!==slug&&<button className="button" disabled={busy} onClick={follow}><Heart size={18} fill={following?'currentColor':'none'}/>{following?'إلغاء المتابعة':'تابع حساب التاجر'}</button>}
         <Link className="button secondary" to={(profile?'/store/':'/merchant/')+slug}>{profile?'صفحة المتجر':'حساب التاجر'}<ArrowLeft size={17}/></Link>
       </div>
@@ -441,6 +469,9 @@ function Product({id,storeSlug,data,account,current}) {
   },[product?.id,id]);
   const store=merchant.data?.store;
   const [selection,setSelection]=useState({name:account?.role==='buyer'?account.display:'',city:'',size:'',color:''});
+  useEffect(()=>{
+    if(account?.role==='buyer')setSelection(old=>old.name?old:{...old,name:account.display});
+  },[account]);
   const [customCity,setCustomCity]=useState(false);
   const [photoIndex,setPhotoIndex]=useState(null);
   const [order,setOrder]=useState(null);
@@ -481,7 +512,7 @@ function Product({id,storeSlug,data,account,current}) {
   async function submit(e) {
     e.preventDefault();setBusy(true);setError('');
     try {
-      const result=await api('/order',{...selection,product:id,checkout});
+      const result=await api('/order',{...selection,product:id,checkout,shownPrice:product.price,shownDelivery:deliveryPending?null:ship});
       setOrder(result);
       window.location.assign(result.url);
     } catch(e){setError(e.message);}
@@ -499,6 +530,7 @@ function Product({id,storeSlug,data,account,current}) {
           <h1>{product.name}</h1>
           <p className="price" aria-label={'السعر '+formatPrice(product.price)}>{formatPrice(product.price)}</p>
         </header>
+        <ContactMerchant slug={store.slug} product={product.id}/>
         {product.description&&<div className="product-description"><h2>وصف المنتج</h2><p>{product.description}</p></div>}
         {order?<div className="form"><Notice>رسالة الطلب رقم {order.id} جاهزة. اضغط «إرسال» داخل واتساب. سيظهر الطلب بعد تأكيد التاجر.</Notice><a className="button" href={order.url}>افتح الرسالة في واتساب <MessageCircle size={18}/></a></div>:<form className="form" onSubmit={submit}>
           {product.sizes.length>0&&<label className="field">المقاس<select name="size" value={selection.size} onChange={update} required><option value="">اختر المقاس</option>{product.sizes.map(s=><option key={s}>{s}</option>)}</select></label>}

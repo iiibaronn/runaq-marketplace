@@ -18,6 +18,10 @@ const schema = postgres => `
   CREATE TABLE IF NOT EXISTS @resets(account INTEGER PRIMARY KEY REFERENCES @accounts(id), digest TEXT NOT NULL, expires BIGINT NOT NULL, attempts INTEGER NOT NULL, last BIGINT NOT NULL);
   CREATE TABLE IF NOT EXISTS @challenges(subject TEXT PRIMARY KEY, digest TEXT NOT NULL, expires BIGINT NOT NULL, attempts INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS @admins(key TEXT PRIMARY KEY, owner TEXT NOT NULL, expires BIGINT NOT NULL);
+  CREATE INDEX IF NOT EXISTS orders_store_date ON @orders(store,created);
+  CREATE INDEX IF NOT EXISTS orders_buyer_date ON @orders(buyer,created);
+  CREATE INDEX IF NOT EXISTS products_store_id ON @products(store,id);
+  CREATE INDEX IF NOT EXISTS sessions_expires ON @sessions(expires);
   CREATE TABLE IF NOT EXISTS @rate_limits(key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires BIGINT NOT NULL);
 `;
 
@@ -65,7 +69,9 @@ export async function initialize(db) {
 
 async function initializeTables(db,postgres) {
   await db.batch(schema(postgres).split(';').map(sql=>sql.trim()).filter(Boolean).map(sql=>[sql]));
+  if(postgres) await db.run("ALTER TABLE @orders ADD COLUMN IF NOT EXISTS shop_name TEXT NOT NULL DEFAULT ''");
   const migrations=[
+    ['orders','shop_name',"ALTER TABLE orders ADD COLUMN shop_name TEXT NOT NULL DEFAULT ''"],
     ['stores','theme',"ALTER TABLE stores ADD COLUMN theme TEXT NOT NULL DEFAULT 'natural'"],
     ['orders','checkout','ALTER TABLE orders ADD COLUMN checkout TEXT'],
   ];
@@ -91,4 +97,14 @@ async function initializeTables(db,postgres) {
     }
   }
   await db.run('CREATE UNIQUE INDEX IF NOT EXISTS unique_checkout ON @orders(checkout)');
+  // One-time retirement of the owner's launch test listing. A later edit can republish it.
+  await db.run('CREATE TABLE IF NOT EXISTS @data_changes (name TEXT PRIMARY KEY)');
+  const change='retire-test-phone-21';
+  if(!await db.one('SELECT 1 FROM @data_changes WHERE name=?',change)){
+    await db.batch([
+      ['UPDATE @products SET hidden=1 WHERE id=? AND store=? AND name=? AND NOT EXISTS (SELECT 1 FROM @data_changes WHERE name=?)',
+        21,'shop-d5d5a49d79','Iphone 18 pro max',change],
+      ['INSERT INTO @data_changes(name) VALUES(?) ON CONFLICT(name) DO NOTHING',change],
+    ]);
+  }
 }

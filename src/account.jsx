@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ChartColumn, Clipboard, ExternalLink, Eye, EyeOff, FileText, LogOut, Package, Plus, RefreshCw, Settings2, ShoppingBag, UserRound } from 'lucide-react';
-import { localPhone } from '../phone.mjs';
+import { asciiDigits, localPhone } from '../phone.mjs';
 import { MAX_PHOTO_LENGTH, MAX_PRODUCT_PHOTOS, variants } from '../product-options.mjs';
 import { categories, cities, statuses } from '../catalog.mjs';
 import { api, Brand, Busy, Empty, ErrorText, formatPrice, Notice, PhoneField, useData } from './ui.jsx';
@@ -233,7 +233,10 @@ export function Account(props) {
     {account.role==='seller'?<Link to="/dashboard" className="button">لوحة التاجر <ArrowLeft size={16}/></Link>:<>
       <div className="segmented account-tabs">{[['orders','مشترياتي'],['invoices','فواتيري'],['follows','التجّار الذين أتابعهم']].map(([key,label])=><button key={key} className={key===tab?'selected':''} onClick={()=>{setTab(key);setInvoice(null);buyer.reload();}}>{label}</button>)}</div>
       {!buyer.data?<Busy error={buyer.error}/>:tab==='follows'?(buyer.data.follows.length?<div className="account-follows">{buyer.data.follows.map(s=><Link className="panel" key={s.slug} to={'/merchant/'+s.slug}><span className="follow-logo">{s.logo?<img src={s.logo} alt=""/>:<UserRound size={22}/>}</span><span><strong>{s.name}</strong><br/>{s.display}</span><ArrowLeft size={16}/></Link>)}</div>:<Empty>الحسابات التي تتابعها ستظهر هنا.</Empty>):tab==='invoices'&&invoice?<section className="panel invoice">
-        <h2>فاتورة الطلب</h2><p><bdi>#{invoice.id}</bdi></p><p>{invoice.item} — {formatPrice(invoice.price)}</p><p>التوصيل — {invoice.delivery_pending?'بالتنسيق مع التاجر':formatPrice(invoice.delivery)}</p>{!invoice.delivery_pending&&<p><strong>الإجمالي {formatPrice(invoice.price+invoice.delivery)}</strong></p>}
+        <h2>فاتورة الطلب</h2><h3>{invoice.shop_name||invoice.store}</h3>
+        <p>تاريخ الطلب {new Date(invoice.created).toLocaleDateString('ar-LY',{timeZone:'Africa/Tripoli'})} · تم التحصيل</p>
+        <p>{invoice.name} · {invoice.city}</p>
+        <p>{[invoice.color,invoice.size].filter(Boolean).join(' · ')}</p><p><bdi>#{invoice.id}</bdi></p><p>{invoice.item} — {formatPrice(invoice.price)}</p><p>التوصيل — {invoice.delivery_pending?'بالتنسيق مع التاجر':formatPrice(invoice.delivery)}</p>{!invoice.delivery_pending&&<p><strong>الإجمالي {formatPrice(invoice.price+invoice.delivery)}</strong></p>}
         <div className="inline no-print"><button className="button" onClick={()=>print()}>طباعة الفاتورة</button><button className="button secondary" onClick={()=>setInvoice(null)}>كل الفواتير</button></div>
       </section>:<OrderRows orders={tab==='invoices'?buyer.data.orders.filter(o=>o.status===3):buyer.data.orders}>{tab==='invoices'?o=><button className="button secondary" onClick={()=>setInvoice(o)}><FileText size={16}/>عرض الفاتورة</button>:null}</OrderRows>}
     </>}
@@ -514,7 +517,10 @@ export function Dashboard(props) {
         <button className="button" disabled={pending}>تأكيد استلام الطلب</button>
       </form>
       <div className="section-head"><label className="field order-filter">الحالة<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">كل الطلبات</option>{statuses.map((s,i)=><option key={s} value={i}>{s}</option>)}</select></label><button className="button secondary" onClick={data.reload}><RefreshCw size={16}/>تحديث الطلبات</button></div>
-      <OrderRows orders={orders.filter(o=>!filter||o.status===Number(filter))}>{o=>transition[o.status].length>0&&<label className="field">تغيير الحالة<select value={o.status} disabled={pending} onChange={e=>{const status=e.target.value;action(async()=>{await api('/seller/order',{id:o.id,status});data.reload();});}}><option value={o.status}>{statuses[o.status]}</option>{transition[o.status].map(i=><option key={i} value={i}>{statuses[i]}</option>)}</select></label>}</OrderRows>
+      <OrderRows orders={orders.filter(o=>!filter||o.status===Number(filter))}>{o=>transition[o.status].length>0&&<label className="field">تغيير الحالة<select value={o.status} disabled={pending} onChange={e=>{const status=e.target.value;
+        const delivery=status==='3'&&o.delivery_pending?window.prompt('تكلفة التوصيل المتفق عليها بالدينار، اكتب 0 إذا كانت مجانية'):undefined;
+        if(delivery===null)return;
+        action(async()=>{await api('/seller/order',{id:o.id,status,delivery:delivery===undefined?undefined:asciiDigits(delivery).trim().replace(/[٫,]/,'.')});data.reload();});}}><option value={o.status}>{statuses[o.status]}</option>{transition[o.status].map(i=><option key={i} value={i}>{statuses[i]}</option>)}</select></label>}</OrderRows>
     </>}
     {tab==='weekly'&&<WeeklyReport products={products} orders={orders} data={data.data}/>}
     {tab==='products'&&(edit?<ProductEditor key={edit.id||'new'} id={edit.id} reload={data.reload} close={()=>setEdit(null)}/>:products.length?<div className="dashboard-products">{products.map(p=><article className="panel" key={p.id}>{p.image?<img src={p.image} alt=""/>:<Package/>}<div><h3>{p.name}</h3><p>{formatPrice(p.price)} · {p.hidden?'مخفي':p.published?'منشور في السوق':'في المتجر فقط'}</p></div><div className="item-actions"><button className="button secondary" onClick={()=>setEdit({id:p.id})}>تعديل</button>
