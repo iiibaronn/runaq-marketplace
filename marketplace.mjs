@@ -420,8 +420,8 @@ async function googleIdentity(req,token){
     });
     if(payload.nonce!==sha(nonce)||typeof payload.sub!=='string'||!payload.sub||payload.email_verified!==true||
       (payload.azp&&payload.azp!==googleClient))throw Error();
-    return payload.sub;
-  }catch{fail(401,'تعذر التحقق من حساب Google. أعد المحاولة أو استخدم الهاتف.');}
+    return {subject:payload.sub,display:clean(payload.name,65)||'مستخدم رونق'};
+  }catch{fail(401,'تعذر التحقق من حساب Google. حدّث الصفحة وحاول مجددًا.');}
 }
 async function api(req,res,path,defer) {
   if (demoOnly && req.method==='POST') {
@@ -476,7 +476,7 @@ async function api(req,res,path,defer) {
     }
     if (path==='/api/seller') {
       const store=await sellerStore(account);
-      return {archive:await pastWeeks(store.slug),weekly:await weeklyStats(store.slug),since:Date.now()-week,store:{...storeView({...store,display:account.display}),whatsapp:store.whatsapp},products:await storeProducts(store.slug,true),orders:await listOrders('store',store.slug)};
+      return {archive:await pastWeeks(store.slug),weekly:await weeklyStats(store.slug),since:Date.now()-week,store:{...storeView({...store,display:account.display}),needsWhatsapp:account.phone.startsWith('google:'),whatsapp:store.whatsapp},products:await storeProducts(store.slug,true),orders:await listOrders('store',store.slug)};
     }
     fail(404,'الصفحة غير موجودة.');
   }
@@ -531,9 +531,33 @@ async function api(req,res,path,defer) {
   if(path==='/api/google-login'){
     await limit('auth:'+ip,40,600000);
     const role=roleValue(data.role);
-    const subject=await googleIdentity(req,data.credential);
-    const user=await one('SELECT a.* FROM @google_links g JOIN @accounts a ON a.id=g.account AND a.role=g.role WHERE g.subject=? AND g.role=?',subject,role);
-    if(!user)return {needsLink:true};
+    const {subject,display}=await googleIdentity(req,data.credential);
+    const findUser=()=>one('SELECT a.* FROM @google_links g JOIN @accounts a ON a.id=g.account AND a.role=g.role WHERE g.subject=? AND g.role=?',subject,role);
+    let user=await findUser();
+    if(!user){
+      if(data.create!==true)return {needsLink:true};
+      const shop=clean(data.shop,65);
+      if(role==='seller'&&!shop)return {needsShop:true};
+      const whatsapp=role==='seller'?phoneNumber(data.whatsapp):'';
+      // Legacy schema requires a unique non-null phone. This key cannot match a normalized phone.
+      const key='google:'+randomBytes(24).toString('hex');
+      const statements=[
+        ['INSERT INTO @accounts(role,phone,display,password) VALUES(?,?,?,?)',role,key,display,'!'+randomBytes(32).toString('hex')],
+        ['INSERT INTO @google_links(subject,role,account) SELECT ?,role,id FROM @accounts WHERE role=? AND phone=?',subject,role,key]
+      ];
+      if(role==='seller')statements.push([
+        `INSERT INTO @stores(slug,owner,name,accent,story,logo,delivery,featured,whatsapp)
+         SELECT ?,id,?,'#295947','','','{}',0,? FROM @accounts WHERE role=? AND phone=?`,
+        'shop-'+randomBytes(6).toString('hex'),shop,whatsapp,role,key
+      ]);
+      try{await database.batch(statements);}
+      catch(error){
+        // A concurrent sign-in may have created the same identity first.
+        user=await findUser();
+        if(!user)throw error;
+      }
+      user??=await findUser();
+    }
     await startSession(res,user,true);
     return {account:await publicAccount(user)};
   }
@@ -542,7 +566,7 @@ async function api(req,res,path,defer) {
     const role=roleValue(data.role);
     const phone=phoneNumber(data.phone);
     const password=passwordValue(data.password);
-    const subject=data.googleToken?await googleIdentity(req,data.googleToken):null;
+    const subject=data.googleToken?(await googleIdentity(req,data.googleToken)).subject:null;
     const linkSql='INSERT INTO @google_links(subject,role,account) SELECT ?,role,id FROM @accounts WHERE role=? AND phone=?';
     let user=await one('SELECT * FROM @accounts WHERE role=? AND phone=?',role,phone);
     if (path==='/api/signup') {
@@ -652,6 +676,7 @@ async function api(req,res,path,defer) {
     const shipping={};
     for (const city of cities) if (data.delivery?.[city]!=='' && data.delivery?.[city]!=null) shipping[city]=money(data.delivery[city],10000);
     const whatsapp=has(data,'whatsapp')?(clean(data.whatsapp)?phoneNumber(data.whatsapp):''):store.whatsapp;
+    if(!whatsapp&&account.phone.startsWith('google:'))fail(400,'أدخل رقم واتساب لاستقبال الطلبات.');
     await run('UPDATE @stores SET name=?,accent=?,story=?,logo=?,delivery=COALESCE(?,delivery),theme=?,whatsapp=? WHERE slug=?',
       name,data.accent,clean(data.story,500),photo(data.logo),has(data,'delivery')?JSON.stringify(shipping):null,theme,whatsapp,store.slug);
     return {ok:true};

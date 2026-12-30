@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ChartColumn, Clipboard, ExternalLink, Eye, EyeOff, FileText, LogOut, Package, Plus, RefreshCw, Settings2, ShoppingBag, UserRound } from 'lucide-react';
+import { ArrowLeft, Store, LockKeyhole, ChartColumn, Clipboard, ExternalLink, Eye, EyeOff, FileText, LogOut, Package, Plus, RefreshCw, Settings2, ShoppingBag, UserRound } from 'lucide-react';
 import { asciiDigits, localPhone } from '../phone.mjs';
 import { MAX_PHOTO_LENGTH, MAX_PRODUCT_PHOTOS, variants } from '../product-options.mjs';
 import { categories, cities, statuses } from '../catalog.mjs';
@@ -32,7 +32,7 @@ function useAction() {
     catch(e){setError(e.message);}
     finally{setPending(false);}
   }
-  return {error,pending,action};
+  return {error,pending,action,clearError:()=>setError('')};
 }
 function Verification({phone,role,pending,action}){
   const [until,setUntil]=useState(0);
@@ -102,6 +102,7 @@ export function Admin(){
 }
 let googleLibrary;
 function GoogleSignIn({onToken}){
+  const [status,setStatus]=useState('loading');
   const target=React.useRef(null);
   const handle=React.useRef(onToken);
   handle.current=onToken;
@@ -109,7 +110,8 @@ function GoogleSignIn({onToken}){
     let live=true;
     async function render(){
       const config=await api('/google-config');
-      if(!config.enabled||!live)return;
+      if(!live)return;
+      if(!config.enabled)throw Error();
       googleLibrary??=new Promise((resolve,reject)=>{
         const script=document.createElement('script');
         script.src='https://accounts.google.com/gsi/client';
@@ -122,14 +124,68 @@ function GoogleSignIn({onToken}){
       const gis=window.google.accounts.id;
       gis.initialize({client_id:config.clientId,nonce:config.nonce,auto_select:false,
         callback:response=>{if(live)handle.current(response.credential);}});
-      gis.renderButton(target.current,{theme:'outline',size:'large',shape:'pill',locale:'ar',text:'continue_with',width:Math.min(target.current.clientWidth,360)});
+      gis.renderButton(target.current,{theme:'outline',size:'large',shape:'pill',locale:'ar',text:'continue_with',width:Math.min(target.current.clientWidth,400)});
+      setStatus('ready');
     }
-    render().catch(()=>{googleLibrary=undefined;});
-    return ()=>{live=false;};
+    const timeout=setTimeout(()=>{if(live)setStatus('failed');},12000);
+    render().catch(()=>{googleLibrary=undefined;if(live)setStatus('failed');}).finally(()=>clearTimeout(timeout));
+    return ()=>{live=false;clearTimeout(timeout);};
   },[]);
-  return <div ref={target} style={{display:'grid',justifyItems:'center',minWidth:0}}/>;
+  return <>
+    <div ref={target} style={{display:'grid',justifyItems:'center',minWidth:0}}/>
+    {status==='loading'&&<span role="status">جارٍ تحميل Google…</span>}
+    {status==='failed'&&<button type="button" className="text-link" onClick={()=>window.location.reload()}>تعذّر تحميل Google، أعد المحاولة</button>}
+  </>;
 }
-export function Auth({params,setAccount,go,Link,verification}) {
+const phoneAuthVisible=false;
+export function Auth(props){
+  return phoneAuthVisible?<PhoneAuth {...props}/>:<GoogleAccess {...props}/>;
+}
+
+function GoogleAccess({params,setAccount,go,Link}){
+  const role=params.get('role')==='seller'?'seller':'buyer';
+  const seller=role==='seller';
+  const [token,setToken]=useState('');
+  const [whatsapp,setWhatsapp]=useState('');
+  const {pending,error,action,clearError}=useAction();
+  const next=nextPath(params,seller?'/dashboard':'/account');
+  const login=(credential,shop)=>action(async()=>{
+    const result=await api('/google-login',{role,credential,create:true,shop,whatsapp});
+    if(result.needsShop){setToken(credential);return;}
+    if(!result.account)throw Error('تعذّر تسجيل الدخول. حاول مرة أخرى.');
+    setAccount(result.account);
+    go(next);
+  });
+  return <section className="rq-access">
+    <div className="rq-card">
+      <div className="rq-silk">
+        <Brand/>
+      </div>
+      <div className="rq-content">
+        <h1>{token?'أكمل بيانات متجرك':'أهلاً بك في رونق'}</h1>
+        <p>{token?'يستقبل متجرك الطلبات على هذا الرقم.':seller?'أدر متجرك وطلباتك أو افتح متجرًا جديدًا.':'تابع مشترياتك وفواتيرك ومتاجرك المفضلة.'}</p>
+        {token?<form className="form" onSubmit={e=>{e.preventDefault();login(token,values(e).shop);}}>
+          <label className="field">اسم المتجر<input name="shop" required pattern=".*[^ ].*" maxLength={65}/></label>
+          <PhoneField name="whatsapp" label="واتساب الطلبات" value={whatsapp} onChange={setWhatsapp}/>
+          <button className="button" disabled={pending}>{pending?'جارٍ إنشاء المتجر…':'افتح متجري'}<ArrowLeft size={18}/></button>
+          <button type="button" className="text-link" disabled={pending} onClick={()=>{setToken('');setWhatsapp('');clearError();}}>رجوع</button>
+        </form>:<>
+          <nav className="rq-roles" aria-label="نوع الحساب">
+            {[['buyer','زبون',ShoppingBag],['seller','تاجر',Store]].map(([id,title,Icon])=>
+              <Link key={id} to={'/auth?role='+id} aria-current={id===role?'page':undefined} onClick={e=>{if(pending||id===role)e.preventDefault();}}>
+                <Icon size={19} strokeWidth={1.8}/>{title}
+              </Link>)}
+          </nav>
+          <div className="rq-google" inert={pending}><GoogleSignIn onToken={credential=>login(credential)}/></div>
+          <small role="status"><LockKeyhole size={14}/>{pending?'جارٍ تسجيل الدخول…':'للدخول أو إنشاء حساب جديد'}</small>
+        </>}
+        <ErrorText>{error}</ErrorText>
+      </div>
+    </div>
+  </section>;
+}
+
+function PhoneAuth({params,setAccount,go,Link,verification}) {
   const role=params.get('role')==='seller'?'seller':'buyer';
   const signup=params.get('mode')==='signup';
   const [phone,setPhone]=useState('');
@@ -171,7 +227,10 @@ export function Auth({params,setAccount,go,Link,verification}) {
     </form>
   </AuthShell>;
 }
-export function Reset({params,Link}) {
+export function Reset(props){
+  return phoneAuthVisible?<PhoneReset {...props}/>:<GoogleAccess {...props}/>;
+}
+function PhoneReset({params,Link}) {
   const role=params.get('role')==='seller'?'seller':'buyer';
   const [step,setStep]=useState('phone');
   const [phone,setPhone]=useState('');
@@ -266,6 +325,7 @@ export function Account(props) {
   const [tab,setTab]=useState('orders');
   const [invoice,setInvoice]=useState(null);
   if (account===undefined) return <div className="wrap page"><Busy message="جارٍ تحميل حسابك…"/></div>;
+  if (!account&&!phoneAuthVisible) return <GoogleAccess {...props}/>;
   if (!account) return <AuthShell title="حسابي" subtitle="سجّل دخولك لتشوف مشترياتك وفواتيرك وحسابات التجّار اللي تتابعها."><div className="form"><Link to="/auth" className="button">سجّل الدخول</Link><Link to="/auth?mode=signup" className="button secondary">إنشاء حساب</Link></div></AuthShell>;
   return <div className="wrap page account-page">
     <div className="section-head page-head"><div><h1>حسابي</h1><p>أهلاً {account.display}</p></div><SignOut {...props}/></div>
@@ -516,8 +576,8 @@ function ShopForm({store,reload}) {
     <label className="field">نبذة عن المتجر<textarea name="story" rows={3} maxLength={500} defaultValue={store.story}/></label>
     <PhotoField value={logo} setValue={setLogo} label="شعار المتجر" onBusy={setUploading}/>
     <h2>استقبال الطلبات</h2>
-    <PhoneField name="whatsapp" label="رقم واتساب لاستقبال الطلبات" value={whatsapp} onChange={setWhatsapp} required={false}/>
-    <p className="subtle">تُفتح رسائل الطلبات الجاهزة على هذا الرقم. إذا تركته فارغًا، تُفتح على رقم تسجيل التاجر.</p>
+    <PhoneField name="whatsapp" label="رقم واتساب لاستقبال الطلبات" value={whatsapp} onChange={setWhatsapp} required={store.needsWhatsapp}/>
+    <p className="subtle">تُفتح رسائل الطلبات الجاهزة على هذا الرقم. {!store.needsWhatsapp&&'إذا تركته فارغًا، تُفتح على رقم تسجيل التاجر.'}</p>
     <h2>أسعار التوصيل</h2><p className="subtle">تُستخدم الأسعار المحفوظة ورقم واتساب تلقائيًا مع كل منتجاتك. اكتب 0 للتوصيل المجاني. إذا تركت كل المدن فارغة، يتفق الزبون معك على التوصيل عبر واتساب.</p>
     <button type="submit" value="delivery" disabled={pending||uploading} className="button">{pending&&saveAtTop?'جارٍ الحفظ…':'احفظ رقم واتساب وأسعار التوصيل'}</button>
     {saveAtTop&&feedback}
