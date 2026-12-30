@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { categories, cities } from '../catalog.mjs';
 import { waSupport, api, Brand, RunaqMark, Busy, Empty, ErrorText, Footer, formatPrice, LoadingLines, LoadingProducts, Notice, ProductCard, Reveal, useData } from './ui.jsx';
-import { Account, Auth, Dashboard, Reset } from './account.jsx';
+import { Account, Admin, Auth, Dashboard, Reset } from './account.jsx';
 import { ProductOffers } from './offers.jsx';
 import './style.css';
 
@@ -132,7 +132,7 @@ function App() {
   const catalog=useData(['/','/catalog','/trending'].includes(path)||path.startsWith('/product/')?'/catalog':null);
   const active=path==='/'||path==='/trending'?path:path.startsWith('/account')||['/auth','/dashboard','/reset-password'].includes(path)?'/account':'/catalog';
   const reloadCatalog=catalog.reload;
-  useEffect(()=>{if(catalog.data&&(path==='/'||path==='/trending')) reloadCatalog();},[path,reloadCatalog]);
+  useEffect(()=>{if(catalog.data&&(path==='/'||path==='/trending'||path==='/catalog')) reloadCatalog();},[path,reloadCatalog]);
   const accountProps={account,setAccount,go:routeTo,Link,params};
   let page;
   if (path==='/') page=<Home data={catalog}/>;
@@ -144,6 +144,7 @@ function App() {
   else if (path==='/auth') page=<Auth key={location} {...accountProps}/>;
   else if (path==='/reset-password') page=<Reset key={location} {...accountProps}/>;
   else if (path==='/account') page=<Account {...accountProps}/>;
+  else if (path==='/admin') page=<Admin/>;
   else if (path==='/dashboard') page=<Dashboard {...accountProps}/>;
   else page=<div className="wrap page"><Empty>الصفحة غير موجودة.</Empty><Link className="button" to="/">العودة للرئيسية</Link></div>;
   return <>
@@ -317,7 +318,7 @@ function Home({data}) {
     </div>
     <CategoryList/>
     <section className="wrap section" aria-labelledby="trends-heading">
-      <Reveal className="section-head"><div><h2 id="trends-heading">الأكثر رواجًا</h2><p>حسب زيارات المنتجات وطلبات واتساب خلال آخر ٧ أيام.</p></div><Link to="/trending" className="text-link">شوف التشكيلة <ArrowLeft size={16}/></Link></Reveal>
+      <Reveal className="section-head"><div><h2 id="trends-heading">الأكثر رواجًا</h2><p>حسب زيارات المنتجات وتجهيز روابط واتساب خلال آخر ٧ أيام.</p></div><Link to="/trending" className="text-link">شوف التشكيلة <ArrowLeft size={16}/></Link></Reveal>
       {data.data?leaders.length?<Grid products={leaders} shops={data.data.shops}/>:<p>ما زلنا نجمع تفاعل هذا الأسبوع. اكتشف أحدث المنتجات بالأسفل.</p>:<Busy error={data.error} message="جارٍ تحميل المنتجات…"><LoadingProducts/></Busy>}
     </section>
     <section className="story-feature" aria-labelledby="story-title">
@@ -457,7 +458,7 @@ function Product({id,storeSlug,data,account,current}) {
   const configuredCities=Object.keys(store.delivery);
   const deliveryPending=configuredCities.length===0;
   const ship=store.delivery[selection.city];
-  const isDemo=['bayt','miraa','athar','sawt'].includes(store.slug);
+
   const photos=product.gallery ?? [];
   const matchedPhoto=selection.color?photos.findIndex(photo=>photo.color===selection.color):-1;
   const currentPhoto=photoIndex ?? Math.max(matchedPhoto,0);
@@ -499,7 +500,7 @@ function Product({id,storeSlug,data,account,current}) {
           <p className="price" aria-label={'السعر '+formatPrice(product.price)}>{formatPrice(product.price)}</p>
         </header>
         {product.description&&<div className="product-description"><h2>وصف المنتج</h2><p>{product.description}</p></div>}
-        {order?<div className="form"><Notice>رسالة الطلب رقم {order.id} جاهزة. اضغط «إرسال» داخل واتساب.</Notice><a className="button" href={order.url}>افتح الرسالة في واتساب <MessageCircle size={18}/></a></div>:<form className="form" onSubmit={submit}>
+        {order?<div className="form"><Notice>رسالة الطلب رقم {order.id} جاهزة. اضغط «إرسال» داخل واتساب. سيظهر الطلب بعد تأكيد التاجر.</Notice><a className="button" href={order.url}>افتح الرسالة في واتساب <MessageCircle size={18}/></a></div>:<form className="form" onSubmit={submit}>
           {product.sizes.length>0&&<label className="field">المقاس<select name="size" value={selection.size} onChange={update} required><option value="">اختر المقاس</option>{product.sizes.map(s=><option key={s}>{s}</option>)}</select></label>}
           {product.colors.length>0&&<fieldset className="product-colors">
             <legend>اختر اللون</legend>
@@ -522,8 +523,8 @@ function Product({id,storeSlug,data,account,current}) {
           </label>}
           {deliveryPending?<div className="total"><span>التوصيل بالتنسيق مع التاجر</span><strong>سعر القطعة {formatPrice(product.price)}</strong></div>:ship!==undefined&&<div className="total"><span>التوصيل {formatPrice(ship)}</span><strong>الإجمالي {formatPrice(product.price+ship)}</strong></div>}
           <ErrorText>{error}</ErrorText>
-          <button className="button" disabled={busy||isDemo}><MessageCircle size={19}/>{busy?'جارٍ تجهيز الطلب…':'اطلب عبر واتساب'}</button>
-          {isDemo?<small>هذا المنتج من كتالوج العرض التجريبي.</small>:account?.role!=='buyer'&&<Link className="text-link" to={'/auth?next='+encodeURIComponent(current)}>سجّل الدخول لحفظ طلباتك وفواتيرك</Link>}
+          <button className="button" disabled={busy}><MessageCircle size={19}/>{busy?'جارٍ تجهيز الطلب…':'اطلب عبر واتساب'}</button>
+          {account?.role!=='buyer'&&<Link className="text-link" to={'/auth?next='+encodeURIComponent(current)}>سجّل الدخول لحفظ طلباتك وفواتيرك</Link>}
         </form>}
       </section>
     </div>

@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
-import { categories, cities, demoStores } from './catalog.mjs';
+import { categories, cities } from './catalog.mjs';
 import { demoOnly, initialize, openDatabase } from './database.mjs';
 import { MAX_PHOTO_LENGTH, MAX_PRODUCT_PHOTOS, variants } from './product-options.mjs';
 import { asciiDigits, localPhone, validLocalPhone } from './phone.mjs';
@@ -66,7 +66,7 @@ async function startSession(res,account,remember) {
 }
 const sellerStore = a => one('SELECT * FROM @stores WHERE owner=?',requireRole(a,'seller').id);
 function storeView(store) {
-  const display=store.display ?? demoStores.find(s=>s.slug===store.slug)?.display ?? store.name;
+  const display=store.display ?? store.name;
   const {slug,name,accent,story,logo,delivery,theme} = store;
   return {slug,name,accent,story,logo,theme,delivery:JSON.parse(delivery),display};
 }
@@ -82,19 +82,21 @@ function productView(row) {
   const unique=[...new Map(photos.map(item=>[item.src,item])).values()];
   return {...summary,gallery:unique.slice(0,MAX_PRODUCT_PHOTOS)};
 }
-const storeProducts = async (slug,admin=false) => (await all('SELECT '+productSummary+' FROM @products p WHERE p.store=?'+(admin?'':' AND p.hidden=0')+' ORDER BY p.id DESC',slug)).map(productView);
+const activeStores='SELECT slug FROM @stores WHERE owner IS NOT NULL AND suspended=0';
+const visible='hidden=0 AND deleted=0 AND blocked=0 AND store IN ('+activeStores+')';
+const storeProducts = async (slug,admin=false) => (await all('SELECT '+productSummary+' FROM @products p WHERE p.store=? AND '+(admin?'deleted=0':visible)+' ORDER BY p.id DESC',slug)).map(productView);
 function productId(value) {
   const id=Number(value);
   if (!Number.isSafeInteger(id) || id<1 || id>2147483647) fail(400,'معرّف المنتج غير صالح.');
   return id;
 }
 async function storeProduct(store,id,admin=false) {
-  const row=await one('SELECT * FROM @products WHERE id=? AND store=?'+(admin?'':' AND hidden=0'),productId(id),store);
+  const row=await one('SELECT * FROM @products WHERE id=? AND store=? AND '+(admin?'deleted=0':visible),productId(id),store);
   if (!row) fail(404,'المنتج غير موجود.');
   return productView(row);
 }
 const storesWithDisplay = 'SELECT s.*,a.display FROM @stores s LEFT JOIN @accounts a ON a.id=s.owner';
-const listOrders = (column,key) => all(`SELECT * FROM @orders WHERE ${column}=? ORDER BY created DESC`,key);
+const listOrders = (column,key) => all(`SELECT * FROM @orders WHERE ${column}=? AND status<>5 ORDER BY created DESC`,key);
 const has = (obj,key) => Object.hasOwn(obj,key);
 function photo(value) {
   if (!value) return '';
@@ -177,6 +179,41 @@ async function sendReset(phone,code) {
     return response.ok;
   } catch { return false; }
 }
+const ownerPhone=()=>process.env.RUNAQ_OWNER_PHONE?.trim();
+async function challenge(data,ip,purpose,issue){
+  if(!resetAvailable) fail(503,'خدمة التحقق عبر واتساب غير مفعلة حاليًا.');
+  const phone=phoneNumber(data.phone);
+  const admin=purpose==='admin';
+  const subject=sha((admin?'admin':'signup:'+roleValue(data.role))+':'+phone);
+  await limit('otp:'+ip,25,600000);
+  if(admin && phone!==ownerPhone()) fail(403,'تعذر التحقق من رقم الإدارة.');
+  if(issue){
+    await limit('send:'+phone,5,3600000);
+    const now=Date.now(), code=String(randomInt(1000000)).padStart(6,'0');
+    const key=digest(subject,code);
+    await run('DELETE FROM @challenges WHERE expires<=?',now);
+    const result=await run('INSERT INTO @challenges VALUES(?,?,?,0) ON CONFLICT(subject) DO NOTHING',subject,key,now+30000);
+    if(!result.changes) fail(429,'انتظر انتهاء الرمز الحالي قبل طلب رمز جديد.');
+    if(!await sendReset(phone,code)){
+      await run('DELETE FROM @challenges WHERE subject=? AND digest=?',subject,key);
+      fail(503,'تعذر إرسال الرمز. حاول مجددا.');
+    }
+    return {ok:true};
+  }
+  const code=asciiDigits(data.code).trim();
+  if(/^\d{6}$/.test(code)){
+    const row=await one('UPDATE @challenges SET attempts=attempts+1 WHERE subject=? AND expires>? AND attempts<5 RETURNING digest',subject,Date.now());
+    if(row && equal(row.digest,digest(subject,code))){
+      const used=await run('DELETE FROM @challenges WHERE subject=? AND digest=? AND expires>?',subject,row.digest,Date.now());
+      if(used.changes) return;
+    }
+  }
+  fail(400,'رمز التحقق غير صحيح أو انتهت صلاحيته.');
+}
+const adminKey=req=>sha(/(?:^|; *)rq_admin=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1]||'');
+async function requireAdmin(req){
+  if(!ownerPhone() || !await one('SELECT 1 FROM @admins WHERE key=? AND owner=? AND expires>?',adminKey(req),sha(ownerPhone()),Date.now())) fail(401,'سجّل دخول الإدارة.');
+}
 async function reset(data,action,ip,defer) {
   if (!resetAvailable) fail(503,'إرسال رموز واتساب غير متاح حاليًا.');
   const role=roleValue(data.role);
@@ -254,7 +291,7 @@ async function interest(req,res,account,id,contact=false){
   }
   await run(`INSERT INTO @week_visits(period,product,visitor,viewed,contacted)
     SELECT ?,p.id,?,?,? FROM @products p JOIN @stores s ON s.slug=p.store
-    WHERE p.id=? AND s.owner<>? AND p.hidden=0
+    WHERE p.id=? AND s.owner<>? AND s.suspended=0 AND p.hidden=0 AND p.blocked=0 AND p.deleted=0
     ON CONFLICT(period,product,visitor) DO UPDATE SET
       viewed=CASE WHEN excluded.viewed>week_visits.viewed THEN excluded.viewed ELSE week_visits.viewed END,
       contacted=CASE WHEN excluded.contacted>week_visits.contacted THEN excluded.contacted ELSE week_visits.contacted END`,
@@ -272,7 +309,7 @@ async function weeklyStats(store=null){
   const rows=await all(`SELECT i.product,COUNT(*) AS views,
     SUM(CASE WHEN i.contacted>? THEN 1 ELSE 0 END) AS contacts
     FROM (${visitsSql}) i JOIN @products p ON i.product=p.id
-    WHERE ${store?'p.store=?':'p.hidden=0 AND p.published=1'}
+    WHERE ${store?'p.store=? AND p.deleted=0':visible+' AND p.published=1'}
     GROUP BY i.product`,since,...visitRange(since+1,now+1),...(store?[store]:[]));
   return rows.map(row=>({product:row.product,views:Number(row.views),contacts:Number(row.contacts)}));
 }
@@ -290,6 +327,7 @@ async function archiveWeek(){
         WHERE created>=? AND created<? AND status IN (1,2,3) GROUP BY product) o ON o.product=p.id
       WHERE s.owner IS NOT NULL
       ON CONFLICT(store,period,product) DO NOTHING`,period,period,end,...visitRange(period,end),period,end],
+    ['DELETE FROM @orders WHERE status=5 AND created<=?',Date.now()-week],
     ['DELETE FROM @week_visits WHERE period<?',period],
     ['DELETE FROM @week_reports WHERE period<?',period-11*week],
   ]);
@@ -306,6 +344,7 @@ async function api(req,res,path,defer) {
   if (demoOnly && req.method==='POST') {
     fail(503,'حسابات رونق تحتاج ربط قاعدة البيانات بخدمة الاستضافة.');
   }
+  if(req.method==='POST' && req.headers['sec-fetch-site']==='cross-site') fail(403,'طلب غير مسموح.');
   const account=demoOnly?null:await accountFrom(req);
   const ip=(process.env.VERCEL==='1' && req.headers['x-vercel-forwarded-for']) || req.socket?.remoteAddress || '';
 
@@ -316,23 +355,28 @@ async function api(req,res,path,defer) {
       if(!secret || req.headers.authorization!=='Bearer '+secret) fail(401,'غير مصرح');
       return archiveWeek();
     }
+    if(path==='/api/admin'){
+      await requireAdmin(req);
+      return {shops:await all('SELECT slug,name,suspended FROM @stores WHERE owner IS NOT NULL ORDER BY name'),
+        products:await all('SELECT p.id,p.name,p.store,p.blocked,p.hidden,p.published FROM @products p JOIN @stores s ON p.store=s.slug WHERE s.owner IS NOT NULL AND p.deleted=0 ORDER BY p.id DESC')};
+    }
     if (path==='/api/session') return {account:await publicAccount(account)};
     if (path==='/api/catalog') {
-      const shops=(await all(storesWithDisplay+' WHERE s.slug IN(SELECT store FROM @products WHERE hidden=0 AND published=1)')).map(storeView);
-      const products=(await all(`SELECT ${productSummary} FROM @products p WHERE p.published=1 AND p.hidden=0 ORDER BY p.id DESC`)).map(productView);
+      const shops=(await all(storesWithDisplay+' WHERE s.slug IN(SELECT store FROM @products WHERE '+visible+' AND published=1)')).map(storeView);
+      const products=(await all(`SELECT ${productSummary} FROM @products p WHERE p.published=1 AND ${visible} ORDER BY p.id DESC`)).map(productView);
       const trending=(await weeklyStats()).sort((a,b)=>score(b)-score(a)||b.contacts-a.contacts||b.product-a.product).map(row=>row.product);
       return {shops,products,trending};
     }
     const member=/^\/api\/merchant\/([a-z0-9-]+)$/.exec(path);
     if (member) {
-      const store=await one(storesWithDisplay+' WHERE s.slug=?',member[1]);
+      const store=await one(storesWithDisplay+' WHERE s.slug=? AND s.owner IS NOT NULL AND s.suspended=0',member[1]);
       if (!store) fail(404,'حساب التاجر غير موجود.');
       if (params.has('product')) return {store:storeView(store),product:await storeProduct(store.slug,params.get('product'))};
       return {store:storeView(store),products:await storeProducts(store.slug),following:account?.role==='buyer' && Boolean(await one('SELECT 1 FROM @follows WHERE buyer=? AND merchant=?',account.id,store.slug))};
     }
     if (path==='/api/buyer') {
       const buyer=requireRole(account,'buyer');
-      return {orders:await listOrders('buyer',buyer.id),follows:(await all(storesWithDisplay+' JOIN @follows f ON f.merchant=s.slug WHERE f.buyer=?',buyer.id)).map(storeView)};
+      return {orders:await listOrders('buyer',buyer.id),follows:(await all(storesWithDisplay+' JOIN @follows f ON f.merchant=s.slug WHERE f.buyer=? AND s.owner IS NOT NULL AND s.suspended=0',buyer.id)).map(storeView)};
     }
     if (path==='/api/seller/product') {
       const store=await sellerStore(account);
@@ -346,6 +390,29 @@ async function api(req,res,path,defer) {
   }
   if (req.method!=='POST') fail(405,'طريقة الطلب غير مدعومة.');
   const data=await body(req,path==='/api/seller/product'?1800000:350000);
+  if(path==='/api/signup/code') return challenge(data,ip,'signup',true);
+  if(path==='/api/admin/code') return challenge(data,ip,'admin',true);
+  if(path==='/api/admin/login'){
+    await challenge(data,ip,'admin',false);
+    const token=randomBytes(32).toString('hex');
+    await database.batch([['DELETE FROM @admins'],['INSERT INTO @admins VALUES(?,?,?)',sha(token),sha(ownerPhone()),Date.now()+1800000]]);
+    res.setHeader('Set-Cookie','rq_admin='+token+'; Path=/api/admin; Max-Age=1800; HttpOnly; SameSite=Strict'+secureCookie);
+    return {ok:true};
+  }
+  if(path==='/api/admin/logout'){
+    await run('DELETE FROM @admins WHERE key=?',adminKey(req));
+    res.setHeader('Set-Cookie','rq_admin=; Path=/api/admin; Max-Age=0; HttpOnly; SameSite=Strict'+secureCookie);
+    return {ok:true};
+  }
+  if(path==='/api/admin/moderate'){
+    await requireAdmin(req);
+    if(typeof data.block!=='boolean') fail(400,'حدد الإجراء.');
+    const changed=data.kind==='store'
+      ? await run('UPDATE @stores SET suspended=? WHERE slug=? AND owner IS NOT NULL',Number(data.block),clean(data.id))
+      : await run('UPDATE @products SET blocked=? WHERE id=? AND deleted=0',Number(data.block),productId(data.id));
+    if(!changed.changes) fail(404,'العنصر غير موجود.');
+    return {ok:true};
+  }
   if (path==='/api/interest') {
     await limit('interest:'+ip,120,60000);
     await interest(req,res,account,productId(data.product));
@@ -361,6 +428,7 @@ async function api(req,res,path,defer) {
       const display=clean(data.display,65);
       const shop=clean(data.shop,65);
       if (!display || (role==='seller' && !shop)) fail(400,'أكمل الاسم وبيانات الحساب المطلوبة.');
+      await challenge(data,ip,'signup',false);
       if (user) fail(409,'يوجد حساب بهذا الرقم. جرّب تسجيل الدخول.');
       const encoded=hashPassword(password);
       const statements=[['INSERT INTO @accounts(role,phone,display,password) VALUES(?,?,?,?)',role,phone,display,encoded]];
@@ -392,7 +460,7 @@ async function api(req,res,path,defer) {
   if (path==='/api/follow') {
     const buyer=requireRole(account,'buyer');
     const slug=clean(data.slug);
-    if (!await one('SELECT slug FROM @stores WHERE slug=?',slug)) fail(404,'حساب التاجر غير موجود.');
+    if (!await one('SELECT slug FROM @stores WHERE owner IS NOT NULL AND suspended=0 AND slug=?',slug)) fail(404,'حساب التاجر غير موجود.');
     if (data.follow) await run('INSERT INTO @follows VALUES(?,?) ON CONFLICT(buyer,merchant) DO NOTHING',buyer.id,slug);
     else await run('DELETE FROM @follows WHERE buyer=? AND merchant=?',buyer.id,slug);
     return {following:Boolean(data.follow)};
@@ -401,7 +469,7 @@ async function api(req,res,path,defer) {
     await limit('order:'+ip,30,600000);
     const productId=Number(data.product);
     if (!Number.isSafeInteger(productId) || productId<1 || !/^[a-f0-9-]{36}$/i.test(data.checkout ?? '')) fail(400,'معرّف الطلب غير صالح.');
-    const p=await one('SELECT * FROM @products WHERE id=? AND hidden=0',productId);
+    const p=await one('SELECT * FROM @products WHERE id=? AND '+visible,productId);
     if (!p) fail(404,'المنتج غير متاح.');
     const store=await one('SELECT * FROM @stores WHERE slug=?',p.store);
     if (!store.owner) fail(409,'هذا المنتج للعرض التجريبي.');
@@ -419,7 +487,7 @@ async function api(req,res,path,defer) {
     const buyer=account?.role==='buyer'?account.id:null;
     const checkout=sha(JSON.stringify([data.checkout,buyer,p.id,name,city,size,color]));
     const {id,item,price,delivery,delivery_pending}=await one(`INSERT INTO @orders(id,store,product,buyer,item,name,city,size,color,price,delivery,status,created,checkout,delivery_pending)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?,?)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,5,?,?,?)
       ON CONFLICT(checkout) DO UPDATE SET checkout=excluded.checkout RETURNING id,item,price,delivery,delivery_pending`,
     randomBytes(6).toString('hex').toUpperCase(),p.store,p.id,buyer,p.name,name,city,size,color,p.price,deliveryPending?0:shipping[city],Date.now(),checkout,Number(deliveryPending));
     const message=[
@@ -468,10 +536,24 @@ async function api(req,res,path,defer) {
     if (data.id) {
       const galleryAssignment=hasGallery?',gallery=?':'';
       if (hasGallery) values.push(JSON.stringify(gallery));
-      if (!(await run('UPDATE @products SET name=?,category=?,price=?,image=?,sizes=?,colors=?,description=?,hidden=?,published=?'+galleryAssignment+' WHERE id=? AND store=?',...values,productId(data.id),store.slug)).changes) fail(404,'المنتج غير موجود.');
+      if (!(await run('UPDATE @products SET name=?,category=?,price=?,image=?,sizes=?,colors=?,description=?,hidden=?,published=?'+galleryAssignment+' WHERE id=? AND store=? AND deleted=0',...values,productId(data.id),store.slug)).changes) fail(404,'المنتج غير موجود.');
     } else {
       await run('INSERT INTO @products(store,name,category,price,image,sizes,colors,description,hidden,published,gallery) VALUES(?,?,?,?,?,?,?,?,?,?,?)',store.slug,...values,JSON.stringify(gallery));
     }
+    return {ok:true};
+  }
+  if(path==='/api/seller/delete'){
+    const store=await sellerStore(account);
+    const changed=await run('UPDATE @products SET deleted=1,hidden=1,published=0 WHERE id=? AND store=? AND deleted=0',productId(data.id),store.slug);
+    if(!changed.changes) fail(404,'المنتج غير موجود.');
+    return {ok:true};
+  }
+  if(path==='/api/seller/receive'){
+    const store=await sellerStore(account);
+    await limit('receive:'+store.slug,60,600000);
+    const id=clean(data.id,32).replace(/^#/,'').toUpperCase();
+    const changed=await run('UPDATE @orders SET status=1 WHERE id=? AND store=? AND status=5 AND created>? AND product IN (SELECT id FROM @products WHERE '+visible+')',id,store.slug,Date.now()-week);
+    if(!changed.changes) fail(409,'تحقق من رقم الطلب وتوفر المنتج. تنتهي المسودة بعد أسبوع أو عند تأكيدها.');
     return {ok:true};
   }
   if (path==='/api/seller/order') {
@@ -480,7 +562,7 @@ async function api(req,res,path,defer) {
     if (!order) fail(404,'الطلب غير موجود.');
     const next=Number(data.status);
     const allowed=[[1,4],[2,4],[3,4],[4],[]];
-    if (!allowed[order.status].includes(next)) fail(409,'أكد الطلب قبل تسليمه للمندوب.');
+    if (!allowed[order.status]?.includes(next)) fail(409,'أكد الطلب قبل تسليمه للمندوب.');
     const changed=await run('UPDATE @orders SET status=? WHERE id=? AND store=? AND status=?',next,data.id,store.slug,order.status);
     if (!changed.changes) fail(409,'تغيّرت حالة الطلب. حدّث القائمة وحاول مرة أخرى.');
     return {ok:true};

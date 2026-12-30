@@ -2,7 +2,6 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createClient } from '@libsql/client/web';
-import { cities, demoStores, demoProducts } from './catalog.mjs';
 import { openPostgres } from './postgres.mjs';
 
 const schema = postgres => `
@@ -17,6 +16,8 @@ const schema = postgres => `
   CREATE INDEX IF NOT EXISTS recent_interest ON @interest(viewed);
   CREATE TABLE IF NOT EXISTS @follows(buyer INTEGER REFERENCES @accounts(id), merchant TEXT REFERENCES @stores(slug), PRIMARY KEY(buyer,merchant));
   CREATE TABLE IF NOT EXISTS @resets(account INTEGER PRIMARY KEY REFERENCES @accounts(id), digest TEXT NOT NULL, expires BIGINT NOT NULL, attempts INTEGER NOT NULL, last BIGINT NOT NULL);
+  CREATE TABLE IF NOT EXISTS @challenges(subject TEXT PRIMARY KEY, digest TEXT NOT NULL, expires BIGINT NOT NULL, attempts INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS @admins(key TEXT PRIMARY KEY, owner TEXT NOT NULL, expires BIGINT NOT NULL);
   CREATE TABLE IF NOT EXISTS @rate_limits(key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires BIGINT NOT NULL);
 `;
 
@@ -68,6 +69,11 @@ async function initializeTables(db,postgres) {
     ['stores','theme',"ALTER TABLE stores ADD COLUMN theme TEXT NOT NULL DEFAULT 'natural'"],
     ['orders','checkout','ALTER TABLE orders ADD COLUMN checkout TEXT'],
   ];
+  for (const [table,column] of [['products','deleted'],['products','blocked'],['stores','suspended']]) {
+    const suffix=column+' INTEGER NOT NULL DEFAULT 0';
+    if(postgres) await db.run('ALTER TABLE @'+table+' ADD COLUMN IF NOT EXISTS '+suffix);
+    else migrations.push([table,column,'ALTER TABLE '+table+' ADD COLUMN '+suffix]);
+  }
   if (postgres) {
     await db.run("ALTER TABLE @products ADD COLUMN IF NOT EXISTS gallery TEXT NOT NULL DEFAULT '[]'");
     await db.run("ALTER TABLE @stores ADD COLUMN IF NOT EXISTS whatsapp TEXT NOT NULL DEFAULT ''");
@@ -85,23 +91,4 @@ async function initializeTables(db,postgres) {
     }
   }
   await db.run('CREATE UNIQUE INDEX IF NOT EXISTS unique_checkout ON @orders(checkout)');
-  const sampleColors={bag:'أسود',coat:'أزرق',shoes:'بني',dress:'أحمر'};
-  if (await db.one('SELECT slug FROM @stores LIMIT 1')) {
-    await db.batch(Object.entries(sampleColors).map(([img,color])=>[
-      "UPDATE @products SET colors=? WHERE image=? AND category='fashion' AND colors='[]' AND store IN(SELECT slug FROM @stores WHERE owner IS NULL)",
-      JSON.stringify([color]),'/media/'+img+'.jpg',
-    ]));
-    return;
-  }
-  const delivery=JSON.stringify(Object.fromEntries(cities.map((city,i)=>[city,i?20000:10000])));
-  const shops=demoStores.map(s=>[
-    'INSERT INTO @stores(slug,owner,name,accent,story,logo,delivery,featured) VALUES(?,NULL,?,?,?,?,?,?) ON CONFLICT(slug) DO NOTHING',
-    s.slug,s.name,s.accent,s.story,'',delivery,0,
-  ]);
-  const products=demoProducts.map(([name,img,category,price,store],i)=>[
-    'INSERT INTO @products(id,store,name,category,price,image,sizes,colors,description,hidden,published) VALUES(?,?,?,?,?,?,?,?,?,0,1) ON CONFLICT(id) DO NOTHING',
-    i+1,store,name,category,price*1000,'/media/'+img+'.jpg',category==='fashion'?'["S","M","L"]':'[]',JSON.stringify(sampleColors[img]?[sampleColors[img]]:[]),'',
-  ]);
-  await db.batch([...shops,...products]);
-  if (postgres && products.length) await db.one("SELECT setval(pg_get_serial_sequence('runaq.products','id'), (SELECT max(id) FROM @products))");
 }

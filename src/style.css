@@ -576,3 +576,18 @@ html:has(.photo-viewer[open]){overflow:hidden}
  .promo-stage{height:154px}
  .promo i{max-width:144px}
 }
+
+.item-actions{display:grid;gap:6px}
+.item-actions .button{padding:8px 12px;min-height:44px}
+.item-actions .remove-item{background:#fff2ef;color:#992d24;border:1px solid #efc7be}
+.dashboard-products h3,.section-head p,.section-head h2{overflow-wrap:anywhere}
+@media(max-width:460px){
+  .dashboard-products article{grid-template-columns:auto minmax(0,1fr)}
+  .item-actions{grid-column:1/-1;grid-template-columns:1fr 1fr}
+}
+html{scroll-padding-bottom:106px}
+@media(max-width:520px){
+  .footer-grid{grid-template-columns:minmax(0,.72fr) minmax(0,1.28fr)}
+  .item-actions .button{width:100%}
+  body:has(input:focus,textarea:focus,select:focus) .dock{display:none}
+}
