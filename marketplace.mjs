@@ -174,6 +174,8 @@ const meta = {
 };
 const digest = (id,code) => createHmac('sha256',meta.secret).update(id+':'+code).digest('hex');
 const resetAvailable = meta.token && /^\d+$/.test(meta.sender ?? '') && meta.template && meta.secret?.length>=32;
+// Keep password signup for sites that have not enrolled in WhatsApp verification.
+const requireSignupCode=Boolean(meta.token||meta.sender||meta.template||process.env.RUNAQ_REQUIRE_OTP==='1');
 async function sendReset(phone,code) {
   try {
     const response=await fetch(`https://graph.facebook.com/v23.0/${meta.sender}/messages`,{
@@ -420,7 +422,7 @@ async function api(req,res,path,defer) {
       return {shops:await all('SELECT slug,name,suspended FROM @stores WHERE owner IS NOT NULL ORDER BY name'),
         products:await all('SELECT p.id,p.name,p.store,p.blocked,p.hidden,p.published FROM @products p JOIN @stores s ON p.store=s.slug WHERE s.owner IS NOT NULL AND p.deleted=0 ORDER BY p.id DESC')};
     }
-    if (path==='/api/session') return {account:await publicAccount(account)};
+    if (path==='/api/session') return {account:await publicAccount(account),verification:Boolean(resetAvailable)};
     if (path==='/api/catalog') {
       const shops=(await all(storesWithDisplay+' WHERE s.slug IN(SELECT store FROM @products WHERE '+visible+' AND published=1)')).map(storeView);
       const products=(await all(`SELECT ${productSummary} FROM @products p WHERE p.published=1 AND ${visible} ORDER BY p.id DESC`)).map(productView);
@@ -503,7 +505,7 @@ async function api(req,res,path,defer) {
       const display=clean(data.display,65);
       const shop=clean(data.shop,65);
       if (!display || (role==='seller' && !shop)) fail(400,'أكمل الاسم وبيانات الحساب المطلوبة.');
-      await challenge(data,ip,'signup',false);
+      if(requireSignupCode) await challenge(data,ip,'signup',false);
       if (user) fail(409,'يوجد حساب بهذا الرقم. جرّب تسجيل الدخول.');
       const encoded=await hashPassword(password);
       const statements=[['INSERT INTO @accounts(role,phone,display,password) VALUES(?,?,?,?)',role,phone,display,encoded]];

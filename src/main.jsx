@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { TabBar } from 'glisse';
 import 'glisse/styles.css';
 import {
-  ArrowLeft, Camera, ChevronRight, CircleUserRound, Gem, Heart, House,
+  ArrowLeft, Smartphone, Laptop, Lamp, ChevronRight, CircleUserRound, Gem, Heart, House,
   LayoutGrid, Maximize2, ZoomIn, ZoomOut, Lightbulb, Mail, MapPin, MessageCircle, Search, Shirt, ShoppingBag, Sparkles, Store, UserRound, X,
 } from 'lucide-react';
 import { categories, cities } from '../catalog.mjs';
@@ -28,7 +28,7 @@ const navItems = [
   {value:'/catalog',label:'الأقسام',icon:<LayoutGrid/>},
   {value:'/',label:'الرئيسية',icon:<House/>},
 ];
-const filters={fashion:Shirt,beauty:Sparkles,home:House,tech:Camera,gifts:Gem};
+const filters={fashion:Shirt,gifts:Gem,phones:Smartphone,tech:Laptop,beauty:Sparkles,home:Lamp};
 
 // Visual feedback only. Native clicks, links and scrolling keep their usual timing.
 function installPressFeedback() {
@@ -111,10 +111,14 @@ function App() {
   useEffect(installPressFeedback,[]);
   const [location,setLocation]=useState(window.location.pathname+window.location.search);
   const [account,setAccount]=useState(undefined);
+  const [verification,setVerification]=useState(false);
   const [searchOpen,setSearchOpen]=useState(false);
   const [query,setQuery]=useState('');
   useEffect(()=>{
-    api('/session').then(r=>setAccount(r.account),()=>setAccount(null));
+    api('/session').then(r=>{
+      setVerification(Boolean(r.verification));
+      setAccount(current=>current===undefined?r.account:current);
+    },()=>setAccount(current=>current===undefined?null:current));
     const pop=()=>{setLocation(window.location.pathname+window.location.search);setSearchOpen(false);};
     window.addEventListener('popstate',pop);
     return ()=>window.removeEventListener('popstate',pop);
@@ -134,7 +138,7 @@ function App() {
   const catalog=useData(['/','/catalog','/trending'].includes(path)?'/browse?'+browseParams:
     path.startsWith('/product/')&&!params.get('store')?'/browse?id='+encodeURIComponent(path.split('/')[2]):null);
   const active=path==='/'||path==='/trending'?path:path.startsWith('/account')||['/auth','/dashboard','/reset-password'].includes(path)?'/account':'/catalog';
-  const accountProps={account,setAccount,go:routeTo,Link,params};
+  const accountProps={account,setAccount,verification,go:routeTo,Link,params};
   let page;
   if (path==='/') page=<Home data={catalog}/>;
   else if (['/catalog','/trending'].includes(path)) page=<Catalog data={catalog} category={category} query={params.get('q')||''} trending={path==='/trending'}/>;
@@ -182,7 +186,14 @@ function CategoryList({selected, catalog=false,query=''}) {
   const strip=useRef(null);
   useEffect(()=>{
     const current=strip.current?.querySelector('[aria-current="page"]');
-    if(current) current.scrollIntoView({block:'nearest',inline:'center',behavior:'instant'});
+    if(current){
+      const rail=strip.current;
+      const rect=current.getBoundingClientRect(), bounds=rail.getBoundingClientRect();
+      if(rect.left<bounds.left+6||rect.right>bounds.right-6){
+        rail.scrollBy({left:rect.left-bounds.left+(rect.width-bounds.width)/2,
+          behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+      }
+    }
   },[selected]);
   return <nav className={catalog?'category-list':'wrap category-list'} ref={strip} aria-label="أقسام المنتجات">
     {catalog&&<Link className={selected?'category':'category current'} to={query?"/catalog?q="+encodeURIComponent(query):"/catalog"} aria-current={selected?undefined:'page'}><LayoutGrid size={19}/><span>الكل</span></Link>}
@@ -320,7 +331,7 @@ function Home({data}) {
     <CategoryList/>
     <section className="wrap section" aria-labelledby="trends-heading">
       <Reveal className="section-head"><div><h2 id="trends-heading">الأكثر رواجًا</h2><p>حسب زيارات المنتجات وتجهيز روابط واتساب خلال آخر ٧ أيام.</p></div><Link to="/trending" className="text-link">شوف التشكيلة <ArrowLeft size={16}/></Link></Reveal>
-      {data.data?leaders.length?<Grid products={leaders} shops={data.data.shops}/>:<p>ما زلنا نجمع تفاعل هذا الأسبوع. اكتشف أحدث المنتجات بالأسفل.</p>:<Busy error={data.error} message="جارٍ تحميل المنتجات…"><LoadingProducts/></Busy>}
+      {data.data?leaders.length?<Grid products={leaders} shops={data.data.shops}/>:<p>ما زلنا نجمع تفاعل هذا الأسبوع. تصفّح الأقسام لاكتشاف المنتجات المتاحة.</p>:<Busy error={data.error} message="جارٍ تحميل المنتجات…"><LoadingProducts/></Busy>}
     </section>
     <section className="story-feature" aria-labelledby="story-title">
       <div className="story-stage">

@@ -100,7 +100,7 @@ export function Admin(){
     })}
   </div>;
 }
-export function Auth({params,setAccount,go,Link}) {
+export function Auth({params,setAccount,go,Link,verification}) {
   const role=params.get('role')==='seller'?'seller':'buyer';
   const signup=params.get('mode')==='signup';
   const [phone,setPhone]=useState('');
@@ -123,8 +123,8 @@ export function Auth({params,setAccount,go,Link}) {
       {signup&&role==='seller'&&<label className="field">اسم المتجر<input name="shop" required maxLength={65}/></label>}
       <PhoneField value={phone} onChange={setPhone}/>
       <PasswordField newPassword={signup}/>
-      {signup&&<Verification key={phone} {...{phone,role,pending,action}}/>}
-      {!signup&&<Link className="text-link forgot-password" to={'/reset-password?role='+role+suffix}>نسيت كلمة المرور؟</Link>}
+      {signup&&verification&&<Verification key={phone} {...{phone,role,pending,action}}/>}
+      {!signup&&verification&&<Link className="text-link forgot-password" to={'/reset-password?role='+role+suffix}>نسيت كلمة المرور؟</Link>}
       {!signup&&<label className="check"><input type="checkbox" name="remember" defaultChecked/>ابقني مسجّل الدخول على هذا الجهاز</label>}
       <ErrorText>{error}</ErrorText>
       <button className="button" disabled={pending}>{pending?'لحظة…':signup?'إنشاء الحساب':'دخول'}<ArrowLeft size={17}/></button>

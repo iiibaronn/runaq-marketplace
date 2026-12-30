@@ -84,6 +84,13 @@ assert.equal(archive.find(r=>r.product===b).visitors,1);
 assert.equal((await call('seller')).weekly.find(r=>r.product===b).views,1);
 console.log('PASS: scheduler auth, Monday boundary, retries, archive isolation, cross-week deduplication');
 
+const {categories}=await import('./catalog.mjs');
+assert.deepEqual(Object.values(categories),['ملابس','إكسسوارات','هواتف','أجهزة إلكترونية','مواد تجميل','ديكور']);
+for(const [category,label] of Object.entries(categories)){
+ await call('seller/product',{category,name:'صنف '+category,price:5,published:true});
+ const items=(await call('browse?category='+category+'&q='+encodeURIComponent(label))).products;
+ assert.ok(items.length&&items.every(p=>p.category===category));
+}
 const owner={phone:'910000002'};
 await call('admin/code',owner);
 await call('admin/login',{...owner,code});
