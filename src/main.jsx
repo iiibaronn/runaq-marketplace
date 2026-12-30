@@ -342,6 +342,24 @@ function Catalog({data,category,query,trending}) {
     <div className="catalog-grid">{data.data?trending&&!query&&!filtered.length?<p>ما زلنا نجمع تفاعل هذا الأسبوع. <Link className="text-link" to="/catalog">تصفّح كل المنتجات</Link></p>:<Grid products={filtered} shops={data.data.shops}/>:<Busy error={data.error} message="جارٍ تحميل المنتجات…"><LoadingProducts/></Busy>}</div>
   </div>;
 }
+function ContactMerchant({slug,product}){
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  async function contact(){
+    setBusy(true);setError('');
+    try{
+      const {url}=await api('/contact',{slug,product});
+      window.location.assign(url);
+    }catch(e){setError(e.message);}
+    finally{setBusy(false);}
+  }
+  return <div className="form">
+    <button type="button" className="button secondary" onClick={contact} disabled={busy}>
+      <MessageCircle size={18}/>{busy?'جارٍ فتح واتساب…':'تواصل مع التاجر'}
+    </button>
+    <ErrorText>{error}</ErrorText>
+  </div>;
+}
 function Merchant({slug,profile,account}) {
   const state=useData('/merchant/'+encodeURIComponent(slug||''));
   const [error,setError]=useState('');
@@ -369,6 +387,7 @@ function Merchant({slug,profile,account}) {
         {store.story&&<p>{store.story}</p>}
       </div>
       <div className="profile-actions">
+        <ContactMerchant slug={slug}/>
         {account?.slug!==slug&&<button className="button" disabled={busy} onClick={follow}><Heart size={18} fill={following?'currentColor':'none'}/>{following?'إلغاء المتابعة':'تابع حساب التاجر'}</button>}
         <Link className="button secondary" to={(profile?'/store/':'/merchant/')+slug}>{profile?'صفحة المتجر':'حساب التاجر'}<ArrowLeft size={17}/></Link>
       </div>
@@ -457,7 +476,7 @@ function Product({id,storeSlug,data,account,current}) {
   const configuredCities=Object.keys(store.delivery);
   const deliveryPending=configuredCities.length===0;
   const ship=store.delivery[selection.city];
-  const isDemo=['bayt','miraa','athar','sawt'].includes(store.slug);
+
   const photos=product.gallery ?? [];
   const matchedPhoto=selection.color?photos.findIndex(photo=>photo.color===selection.color):-1;
   const currentPhoto=photoIndex ?? Math.max(matchedPhoto,0);
@@ -498,6 +517,7 @@ function Product({id,storeSlug,data,account,current}) {
           <h1>{product.name}</h1>
           <p className="price" aria-label={'السعر '+formatPrice(product.price)}>{formatPrice(product.price)}</p>
         </header>
+        <ContactMerchant slug={store.slug} product={product.id}/>
         {product.description&&<div className="product-description"><h2>وصف المنتج</h2><p>{product.description}</p></div>}
         {order?<div className="form"><Notice>رسالة الطلب رقم {order.id} جاهزة. اضغط «إرسال» داخل واتساب.</Notice><a className="button" href={order.url}>افتح الرسالة في واتساب <MessageCircle size={18}/></a></div>:<form className="form" onSubmit={submit}>
           {product.sizes.length>0&&<label className="field">المقاس<select name="size" value={selection.size} onChange={update} required><option value="">اختر المقاس</option>{product.sizes.map(s=><option key={s}>{s}</option>)}</select></label>}
@@ -522,8 +542,8 @@ function Product({id,storeSlug,data,account,current}) {
           </label>}
           {deliveryPending?<div className="total"><span>التوصيل بالتنسيق مع التاجر</span><strong>سعر القطعة {formatPrice(product.price)}</strong></div>:ship!==undefined&&<div className="total"><span>التوصيل {formatPrice(ship)}</span><strong>الإجمالي {formatPrice(product.price+ship)}</strong></div>}
           <ErrorText>{error}</ErrorText>
-          <button className="button" disabled={busy||isDemo}><MessageCircle size={19}/>{busy?'جارٍ تجهيز الطلب…':'اطلب عبر واتساب'}</button>
-          {isDemo?<small>هذا المنتج من كتالوج العرض التجريبي.</small>:account?.role!=='buyer'&&<Link className="text-link" to={'/auth?next='+encodeURIComponent(current)}>سجّل الدخول لحفظ طلباتك وفواتيرك</Link>}
+          <button className="button" disabled={busy}><MessageCircle size={19}/>{busy?'جارٍ تجهيز الطلب…':'اطلب عبر واتساب'}</button>
+          {account?.role!=='buyer'&&<Link className="text-link" to={'/auth?next='+encodeURIComponent(current)}>سجّل الدخول لحفظ طلباتك وفواتيرك</Link>}
         </form>}
       </section>
     </div>

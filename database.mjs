@@ -2,7 +2,6 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createClient } from '@libsql/client/web';
-import { cities, demoStores, demoProducts } from './catalog.mjs';
 import { openPostgres } from './postgres.mjs';
 
 const schema = postgres => `
@@ -85,23 +84,14 @@ async function initializeTables(db,postgres) {
     }
   }
   await db.run('CREATE UNIQUE INDEX IF NOT EXISTS unique_checkout ON @orders(checkout)');
-  const sampleColors={bag:'أسود',coat:'أزرق',shoes:'بني',dress:'أحمر'};
-  if (await db.one('SELECT slug FROM @stores LIMIT 1')) {
-    await db.batch(Object.entries(sampleColors).map(([img,color])=>[
-      "UPDATE @products SET colors=? WHERE image=? AND category='fashion' AND colors='[]' AND store IN(SELECT slug FROM @stores WHERE owner IS NULL)",
-      JSON.stringify([color]),'/media/'+img+'.jpg',
-    ]));
-    return;
+  // One-time retirement of the owner's launch test listing. A later edit can republish it.
+  await db.run('CREATE TABLE IF NOT EXISTS @data_changes (name TEXT PRIMARY KEY)');
+  const change='retire-test-phone-21';
+  if(!await db.one('SELECT 1 FROM @data_changes WHERE name=?',change)){
+    await db.batch([
+      ['UPDATE @products SET hidden=1 WHERE id=? AND store=? AND name=? AND NOT EXISTS (SELECT 1 FROM @data_changes WHERE name=?)',
+        21,'shop-d5d5a49d79','Iphone 18 pro max',change],
+      ['INSERT INTO @data_changes(name) VALUES(?) ON CONFLICT(name) DO NOTHING',change],
+    ]);
   }
-  const delivery=JSON.stringify(Object.fromEntries(cities.map((city,i)=>[city,i?20000:10000])));
-  const shops=demoStores.map(s=>[
-    'INSERT INTO @stores(slug,owner,name,accent,story,logo,delivery,featured) VALUES(?,NULL,?,?,?,?,?,?) ON CONFLICT(slug) DO NOTHING',
-    s.slug,s.name,s.accent,s.story,'',delivery,0,
-  ]);
-  const products=demoProducts.map(([name,img,category,price,store],i)=>[
-    'INSERT INTO @products(id,store,name,category,price,image,sizes,colors,description,hidden,published) VALUES(?,?,?,?,?,?,?,?,?,0,1) ON CONFLICT(id) DO NOTHING',
-    i+1,store,name,category,price*1000,'/media/'+img+'.jpg',category==='fashion'?'["S","M","L"]':'[]',JSON.stringify(sampleColors[img]?[sampleColors[img]]:[]),'',
-  ]);
-  await db.batch([...shops,...products]);
-  if (postgres && products.length) await db.one("SELECT setval(pg_get_serial_sequence('runaq.products','id'), (SELECT max(id) FROM @products))");
 }

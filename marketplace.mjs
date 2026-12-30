@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
-import { categories, cities, demoStores } from './catalog.mjs';
+import { categories, cities } from './catalog.mjs';
 import { demoOnly, initialize, openDatabase } from './database.mjs';
 import { MAX_PHOTO_LENGTH, MAX_PRODUCT_PHOTOS, variants } from './product-options.mjs';
 import { asciiDigits, localPhone, validLocalPhone } from './phone.mjs';
@@ -66,7 +66,7 @@ async function startSession(res,account,remember) {
 }
 const sellerStore = a => one('SELECT * FROM @stores WHERE owner=?',requireRole(a,'seller').id);
 function storeView(store) {
-  const display=store.display ?? demoStores.find(s=>s.slug===store.slug)?.display ?? store.name;
+  const display=store.display ?? store.name;
   const {slug,name,accent,story,logo,delivery,theme} = store;
   return {slug,name,accent,story,logo,theme,delivery:JSON.parse(delivery),display};
 }
@@ -93,6 +93,8 @@ async function storeProduct(store,id,admin=false) {
   if (!row) fail(404,'المنتج غير موجود.');
   return productView(row);
 }
+const activeStores='SELECT slug FROM @stores WHERE owner IS NOT NULL';
+const visible='hidden=0 AND store IN ('+activeStores+')';
 const storesWithDisplay = 'SELECT s.*,a.display FROM @stores s LEFT JOIN @accounts a ON a.id=s.owner';
 const listOrders = (column,key) => all(`SELECT * FROM @orders WHERE ${column}=? ORDER BY created DESC`,key);
 const has = (obj,key) => Object.hasOwn(obj,key);
@@ -272,7 +274,7 @@ async function weeklyStats(store=null){
   const rows=await all(`SELECT i.product,COUNT(*) AS views,
     SUM(CASE WHEN i.contacted>? THEN 1 ELSE 0 END) AS contacts
     FROM (${visitsSql}) i JOIN @products p ON i.product=p.id
-    WHERE ${store?'p.store=?':'p.hidden=0 AND p.published=1'}
+    WHERE ${store?'p.store=?':visible+' AND p.published=1'}
     GROUP BY i.product`,since,...visitRange(since+1,now+1),...(store?[store]:[]));
   return rows.map(row=>({product:row.product,views:Number(row.views),contacts:Number(row.contacts)}));
 }
@@ -318,21 +320,21 @@ async function api(req,res,path,defer) {
     }
     if (path==='/api/session') return {account:await publicAccount(account)};
     if (path==='/api/catalog') {
-      const shops=(await all(storesWithDisplay+' WHERE s.slug IN(SELECT store FROM @products WHERE hidden=0 AND published=1)')).map(storeView);
-      const products=(await all(`SELECT ${productSummary} FROM @products p WHERE p.published=1 AND p.hidden=0 ORDER BY p.id DESC`)).map(productView);
+      const shops=(await all(storesWithDisplay+' WHERE s.slug IN(SELECT store FROM @products WHERE '+visible+' AND published=1)')).map(storeView);
+      const products=(await all(`SELECT ${productSummary} FROM @products p WHERE p.published=1 AND ${visible} ORDER BY p.id DESC`)).map(productView);
       const trending=(await weeklyStats()).sort((a,b)=>score(b)-score(a)||b.contacts-a.contacts||b.product-a.product).map(row=>row.product);
       return {shops,products,trending};
     }
     const member=/^\/api\/merchant\/([a-z0-9-]+)$/.exec(path);
     if (member) {
-      const store=await one(storesWithDisplay+' WHERE s.slug=?',member[1]);
+      const store=await one(storesWithDisplay+' WHERE s.slug=? AND s.owner IS NOT NULL',member[1]);
       if (!store) fail(404,'حساب التاجر غير موجود.');
       if (params.has('product')) return {store:storeView(store),product:await storeProduct(store.slug,params.get('product'))};
       return {store:storeView(store),products:await storeProducts(store.slug),following:account?.role==='buyer' && Boolean(await one('SELECT 1 FROM @follows WHERE buyer=? AND merchant=?',account.id,store.slug))};
     }
     if (path==='/api/buyer') {
       const buyer=requireRole(account,'buyer');
-      return {orders:await listOrders('buyer',buyer.id),follows:(await all(storesWithDisplay+' JOIN @follows f ON f.merchant=s.slug WHERE f.buyer=?',buyer.id)).map(storeView)};
+      return {orders:await listOrders('buyer',buyer.id),follows:(await all(storesWithDisplay+' JOIN @follows f ON f.merchant=s.slug WHERE f.buyer=? AND s.owner IS NOT NULL',buyer.id)).map(storeView)};
     }
     if (path==='/api/seller/product') {
       const store=await sellerStore(account);
@@ -346,6 +348,21 @@ async function api(req,res,path,defer) {
   }
   if (req.method!=='POST') fail(405,'طريقة الطلب غير مدعومة.');
   const data=await body(req,path==='/api/seller/product'?1800000:350000);
+  if(path==='/api/contact'){
+    await limit('contact:'+ip,40,600000);
+    const slug=clean(data.slug);
+    const store=await one('SELECT s.name,s.whatsapp,a.phone FROM @stores s JOIN @accounts a ON a.id=s.owner WHERE s.slug=? AND s.slug IN ('+activeStores+')',slug);
+    if(!store) fail(404,'المتجر غير متاح.');
+    const recipient=store.whatsapp||store.phone;
+    if(!recipient) fail(409,'رقم التواصل غير متاح.');
+    let message='السلام عليكم، عندي استفسار عن متجر '+store.name+' على رونق.';
+    if(data.product!=null){
+      const product=await one('SELECT id,name FROM @products WHERE store=? AND id=? AND '+visible,slug,productId(data.product));
+      if(!product) fail(404,'المنتج غير متاح.');
+      message='السلام عليكم، شفت «'+product.name+'» على رونق، رقم المنتج #'+product.id+'. هل ما زال متوفر؟';
+    }
+    return {url:'https://wa.me/'+phoneNumber(recipient)+'?text='+encodeURIComponent(message)};
+  }
   if (path==='/api/interest') {
     await limit('interest:'+ip,120,60000);
     await interest(req,res,account,productId(data.product));
@@ -392,7 +409,7 @@ async function api(req,res,path,defer) {
   if (path==='/api/follow') {
     const buyer=requireRole(account,'buyer');
     const slug=clean(data.slug);
-    if (!await one('SELECT slug FROM @stores WHERE slug=?',slug)) fail(404,'حساب التاجر غير موجود.');
+    if (!await one('SELECT slug FROM @stores WHERE owner IS NOT NULL AND slug=?',slug)) fail(404,'حساب التاجر غير موجود.');
     if (data.follow) await run('INSERT INTO @follows VALUES(?,?) ON CONFLICT(buyer,merchant) DO NOTHING',buyer.id,slug);
     else await run('DELETE FROM @follows WHERE buyer=? AND merchant=?',buyer.id,slug);
     return {following:Boolean(data.follow)};
