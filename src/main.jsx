@@ -363,13 +363,13 @@ function Catalog({data,category,query,trending}) {
     </nav>}
   </div>;
 }
-function ContactMerchant({slug,product}){
+function ContactMerchant({slug,product,shape,color}){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   async function contact(){
     setBusy(true);setError('');
     try{
-      const {url}=await api('/contact',{slug,product});
+      const {url}=await api('/contact',{slug,product,shape,color});
       window.location.assign(url);
     }catch(e){setError(e.message);}
     finally{setBusy(false);}
@@ -416,7 +416,8 @@ function Merchant({slug,profile,account}) {
     <div className="section-head"><h2>المنتجات</h2></div><Grid products={products} shops={[store]}/>
   </div>;
 }
-function ProductGallery({photos,index,choose,name}) {
+function ProductGallery({photos,index,choose,name,expand}) {
+  useEffect(()=>{if(expand&&viewer.current&&!viewer.current.open)viewer.current.showModal();},[]);
   const viewer=useRef(null);
   const imagePane=useRef(null);
   const touch=useRef(null);
@@ -426,7 +427,7 @@ function ProductGallery({photos,index,choose,name}) {
     if(zoom&&pane) pane.scrollTo((pane.scrollWidth-pane.clientWidth)/2,(pane.scrollHeight-pane.clientHeight)/2);
   },[zoom]);
   const photo=photos[index];
-  const alt=name+(photo?.color?' · '+photo.color:'');
+  const alt=[name,photo?.shape,photo?.color].filter(Boolean).join(' · ');
   function step(delta) {
     if(photos.length>1) choose((index+delta+photos.length)%photos.length);
   }
@@ -455,6 +456,7 @@ function ProductGallery({photos,index,choose,name}) {
       </button>:<div className="detail-photo"><ShoppingBag size={50}/></div>}
     </div>
     {thumbs}
+    {photo?.shape&&<p className="shape-caption">الشكل المختار · {photo.shape}</p>}
     {photo&&<dialog ref={viewer} className="photo-viewer" aria-label={name} onClose={()=>setZoom(false)}
       onKeyDown={e=>{if(!zoom&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();step(e.key==='ArrowLeft'?1:-1);}}}>
       <div className="viewer-bar">
@@ -484,7 +486,12 @@ function Product({id,storeSlug,data,account,current}) {
     if(account?.role==='buyer')setSelection(old=>old.name?old:{...old,name:account.display});
   },[account]);
   const [customCity,setCustomCity]=useState(false);
+  const params=new URL(current,window.location.origin).searchParams;
   const [photoIndex,setPhotoIndex]=useState(null);
+  useEffect(()=>{
+    const index=Number(params.get('photo'));
+    if(params.has('photo')&&product?.gallery?.[index]) choosePhoto(index);
+  },[product?.id]);
   const [order,setOrder]=useState(null);
   const [checkout]=useState(()=>crypto.randomUUID());
   const [error,setError]=useState('');
@@ -523,7 +530,7 @@ function Product({id,storeSlug,data,account,current}) {
   async function submit(e) {
     e.preventDefault();setBusy(true);setError('');
     try {
-      const result=await api('/order',{...selection,product:id,checkout,shownPrice:product.price,shownDelivery:deliveryPending?null:ship});
+      const result=await api('/order',{...selection,product:id,checkout,shape:photos[currentPhoto]?.shape||'',shownPrice:product.price,shownDelivery:deliveryPending?null:ship});
       setOrder(result);
       window.location.assign(result.url);
     } catch(e){setError(e.message);}
@@ -535,13 +542,13 @@ function Product({id,storeSlug,data,account,current}) {
       <Link to={'/merchant/'+store.slug} className="product-store">{store.logo&&<img src={store.logo} alt=""/>}حساب التاجر</Link>
     </div>
     <div className="product-detail">
-      <ProductGallery photos={photos} index={currentPhoto} choose={choosePhoto} name={product.name}/>
+      <ProductGallery expand={params.get('expand')==='1'} photos={photos} index={currentPhoto} choose={choosePhoto} name={product.name}/>
       <section className="panel product-info">
         <header className="product-title">
           <h1>{product.name}</h1>
           <p className="price" aria-label={'السعر '+formatPrice(product.price)}>{formatPrice(product.price)}</p>
         </header>
-        <ContactMerchant slug={store.slug} product={product.id}/>
+        <ContactMerchant slug={store.slug} product={product.id} shape={photos[currentPhoto]?.shape} color={selection.color}/>
         {product.description&&<div className="product-description"><h2>وصف المنتج</h2><p>{product.description}</p></div>}
         {order?<div className="form"><Notice>رسالة الطلب رقم {order.id} جاهزة. اضغط «إرسال» داخل واتساب. سيظهر الطلب بعد تأكيد التاجر.</Notice><a className="button" href={order.url}>افتح الرسالة في واتساب <MessageCircle size={18}/></a></div>:<form className="form" onSubmit={submit}>
           {product.sizes.length>0&&<label className="field">المقاس<select name="size" value={selection.size} onChange={update} required><option value="">اختر المقاس</option>{product.sizes.map(s=><option key={s}>{s}</option>)}</select></label>}

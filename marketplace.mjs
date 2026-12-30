@@ -1,6 +1,7 @@
+import {createRemoteJWKSet,jwtVerify} from 'jose';
 import { createHash, createHmac, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { categories, cities } from './catalog.mjs';
-import { demoOnly, initialize, openDatabase } from './database.mjs';
+import { slideIndex, demoOnly, initialize, openDatabase } from './database.mjs';
 import { MAX_PHOTO_LENGTH, MAX_PRODUCT_PHOTOS, variants } from './product-options.mjs';
 import { asciiDigits, localPhone, validLocalPhone } from './phone.mjs';
 
@@ -86,8 +87,12 @@ function productView(row) {
 }
 const activeStores='SELECT slug FROM @stores WHERE owner IS NOT NULL AND suspended=0';
 const visible='hidden=0 AND deleted=0 AND blocked=0 AND store IN ('+activeStores+')';
-const cardImage="CASE WHEN p.image LIKE 'data:%' THEN 'inline' ELSE p.image END AS image";
-const card=row=>({...row,image:row.image==='inline'?'/api/photo?id='+row.id:row.image});
+const cardImage="CASE WHEN p.image LIKE 'data:%' THEN 'inline' ELSE p.image END AS image,p.slides";
+const photoUrl=(id,i)=>'/api/photo?id='+id+'&slot='+i;
+function card({slides,...row}){
+  const images=JSON.parse(slides||'[]').map((item,i)=>({...item,src:item.src||photoUrl(row.id,i)}));
+  return {...row,image:row.image==='inline'?photoUrl(row.id,0):row.image,images};
+}
 const storeProducts = async (slug,admin=false) => (await all('SELECT '+(admin?productSummary:productSummary.replace('p.image',cardImage))+' FROM @products p WHERE p.store=? AND '+(admin?'deleted=0':visible)+' ORDER BY p.id DESC',slug)).map(row=>productView(admin?row:card(row)));
 function productId(value) {
   const id=Number(value);
@@ -98,10 +103,10 @@ async function storeProduct(store,id,admin=false) {
   const row=await one('SELECT * FROM @products WHERE id=? AND store=? AND '+(admin?'deleted=0':visible),productId(id),store);
   if (!row) fail(404,'المنتج غير موجود.');
   const result=productView(row);
-  if(!admin && row.image.startsWith('data:')){
-    const url='/api/photo?id='+row.id;
-    result.image=url;
-    result.gallery=result.gallery.map(photo=>photo.src===row.image?{...photo,src:url}:photo);
+  delete result.slides;
+  if(!admin){
+    result.gallery=result.gallery.map((item,i)=>item.src.startsWith('data:')?{...item,src:photoUrl(row.id,i)}:item);
+    result.image=result.gallery[0]?.src||'';
   }
   return result;
 }
@@ -131,7 +136,7 @@ function productGallery(value,colors) {
     if (!src || sources.has(src)) fail(400,'تأكد من صحة الصور وعدم تكرارها.');
     if (color && !colors.includes(color)) fail(400,'اختر لكل صورة لونًا من ألوان المنتج.');
     sources.add(src);
-    gallery.push({src,color});
+    gallery.push({src,color,shape:clean(item.shape,45).replace(/[\r\n]/g,' ')});
   }
   return gallery;
 }
@@ -355,17 +360,20 @@ const score=row=>row.views+4*row.contacts;
 // Only anonymous, visible card fields enter this short-lived per-process cache.
 let snapshot;
 const photos=new Map();
-async function publicPhoto(id){
-  const hit=photos.get(id);
+async function publicPhoto(id,slot){
+  if(!Number.isInteger(slot)||slot<0||slot>=MAX_PRODUCT_PHOTOS)fail(404,'الصورة غير متاحة.');
+  const key=id+':'+slot;
+  const hit=photos.get(key);
   if(hit&&hit.until>Date.now())return hit.payload;
   if(photos.size>=40)photos.delete(photos.keys().next().value);
-  const payload=Promise.resolve(one('SELECT image FROM @products WHERE id=? AND '+visible,id)).then(row=>{
-    const match=/^data:image\/(webp|jpeg|png);base64,([a-zA-Z0-9+/=]+)$/.exec(row?.image||'');
+  const payload=Promise.resolve(one('SELECT '+(slot?'gallery':'image')+' FROM @products WHERE id=? AND '+visible,id)).then(row=>{
+    const source=slot?JSON.parse(row?.gallery||'[]')[slot]?.src:row?.image;
+    const match=/^data:image\/(webp|jpeg|png);base64,([a-zA-Z0-9+/=]+)$/.exec(source||'');
     if(!match)fail(404,'الصورة غير متاحة.');
     return {type:'image/'+match[1],bytes:Buffer.from(match[2],'base64')};
   });
-  photos.set(id,{payload,until:Date.now()+3000});
-  payload.catch(()=>photos.delete(id));
+  photos.set(key,{payload,until:Date.now()+3000});
+  payload.catch(()=>photos.delete(key));
   return payload;
 }
 const normalize=text=>asciiDigits(text).normalize('NFKC').toLowerCase()
@@ -399,6 +407,22 @@ async function browse(params){
   const shops=Array.from(new Map(cards.map(p=>[p.store,{slug:p.store,name:p.shop}])).values());
   return {products:cards,shops,page,total:list.length,trending:(mode==='home'?leaders:mode==='trending'?cards:[]).map(p=>p.id)};
 }
+const googleClient=process.env.GOOGLE_CLIENT_ID?.trim();
+const googleKeys=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
+async function googleIdentity(req,token){
+  if(!googleClient)fail(503,'تسجيل Google غير مفعّل حاليا.');
+  const nonce=/(?:^|; *)rq_google=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1];
+  if(!nonce||typeof token!=='string'||token.length>8192)fail(401,'أعد فتح صفحة تسجيل الدخول.');
+  try{
+    const {payload}=await jwtVerify(token,googleKeys,{
+      issuer:['accounts.google.com','https://accounts.google.com'],audience:googleClient,
+      algorithms:['RS256'],requiredClaims:['sub','iat','exp','nonce'],maxTokenAge:'10m'
+    });
+    if(payload.nonce!==sha(nonce)||typeof payload.sub!=='string'||!payload.sub||payload.email_verified!==true||
+      (payload.azp&&payload.azp!==googleClient))throw Error();
+    return payload.sub;
+  }catch{fail(401,'تعذر التحقق من حساب Google. أعد المحاولة أو استخدم الهاتف.');}
+}
 async function api(req,res,path,defer) {
   if (demoOnly && req.method==='POST') {
     fail(503,'حسابات رونق تحتاج ربط قاعدة البيانات بخدمة الاستضافة.');
@@ -412,6 +436,12 @@ async function api(req,res,path,defer) {
 
   if (req.method==='GET') {
     const params=new URL(req.url,'http://localhost').searchParams;
+    if(path==='/api/google/config'){
+      if(!googleClient)return {enabled:false};
+      const nonce=randomBytes(32).toString('hex');
+      res.setHeader('Set-Cookie','rq_google='+nonce+'; Path=/api; Max-Age=600; HttpOnly; SameSite=Strict'+secureCookie);
+      return {enabled:true,clientId:googleClient,nonce:sha(nonce)};
+    }
     if (path==='/api/weekly-report') {
       const secret=process.env.CRON_SECRET;
       if(!secret || req.headers.authorization!=='Bearer '+secret) fail(401,'غير مصرح');
@@ -484,9 +514,12 @@ async function api(req,res,path,defer) {
     if(!recipient) fail(409,'رقم التواصل غير متاح.');
     let message='السلام عليكم، عندي استفسار عن متجر '+store.name+' على رونق.';
     if(data.product!=null){
-      const product=await one('SELECT id,name FROM @products WHERE store=? AND id=? AND '+visible,slug,productId(data.product));
+      const product=await one('SELECT id,name,slides FROM @products WHERE store=? AND id=? AND '+visible,slug,productId(data.product));
       if(!product) fail(404,'المنتج غير متاح.');
       message='السلام عليكم، شفت «'+product.name+'» على رونق، رقم المنتج #'+product.id+'. هل ما زال متوفر؟';
+      const picked=JSON.parse(product.slides||'[]').find(x=>x.shape===data.shape&&(!x.color||x.color===data.color));
+      if(picked?.shape) message+=' الشكل: '+picked.shape;
+      if(picked?.color) message+=' اللون: '+picked.color;
     }
     return {url:'https://wa.me/'+phoneNumber(recipient)+'?text='+encodeURIComponent(message)};
   }
@@ -495,11 +528,22 @@ async function api(req,res,path,defer) {
     await interest(req,res,account,productId(data.product));
     return {ok:true};
   }
+  if(path==='/api/google/login'){
+    await limit('auth:'+ip,40,600000);
+    const role=roleValue(data.role);
+    const subject=await googleIdentity(req,data.credential);
+    const user=await one('SELECT a.* FROM @google_links g JOIN @accounts a ON a.id=g.account AND a.role=g.role WHERE g.subject=? AND g.role=?',subject,role);
+    if(!user)return {needsLink:true};
+    await startSession(res,user,true);
+    return {account:await publicAccount(user)};
+  }
   if (path==='/api/signup' || path==='/api/login') {
     await limit('auth:'+ip,40,600000);
     const role=roleValue(data.role);
     const phone=phoneNumber(data.phone);
     const password=passwordValue(data.password);
+    const subject=data.googleToken?await googleIdentity(req,data.googleToken):null;
+    const linkSql='INSERT INTO @google_links(subject,role,account) SELECT ?,role,id FROM @accounts WHERE role=? AND phone=?';
     let user=await one('SELECT * FROM @accounts WHERE role=? AND phone=?',role,phone);
     if (path==='/api/signup') {
       const display=clean(data.display,65);
@@ -514,15 +558,21 @@ async function api(req,res,path,defer) {
           SELECT ?,id,?,'#295947','','','{}',0 FROM @accounts WHERE role=? AND phone=?`,
         'shop-'+randomBytes(5).toString('hex'),shop,role,phone,
       ]);
+      if(subject)statements.push([linkSql,subject,role,phone]);
       try { await database.batch(statements); }
       catch (error) {
         if (await one('SELECT 1 FROM @accounts WHERE role=? AND phone=?',role,phone)) fail(409,'يوجد حساب بهذا الرقم. جرّب تسجيل الدخول.');
+        if(subject&&await one('SELECT 1 FROM @google_links WHERE subject=? AND role=?',subject,role))fail(409,'حساب Google مرتبط بالفعل. استخدم تسجيل الدخول.');
         throw error;
       }
       user=await one('SELECT * FROM @accounts WHERE role=? AND phone=?',role,phone);
     } else {
       const expected=user?.password ?? await dummyHash;
       if (!equal(await hashPassword(password,expected.split(':')[0]),expected) || !user) fail(401,'رقم الهاتف أو كلمة المرور غير صحيحين.');
+      if(subject){
+        const linked=await run(linkSql+' ON CONFLICT DO NOTHING',subject,role,phone);
+        if(!linked.changes)fail(409,'تعذر الربط. أحد الحسابين مرتبط بالفعل.');
+      }
     }
     await startSession(res,user,data.remember!==false);
     return {account:await publicAccount(user)};
@@ -564,11 +614,13 @@ async function api(req,res,path,defer) {
     if(has(data,'shownPrice')&&(data.shownPrice!==p.price||data.shownDelivery!==(deliveryPending?null:shipping[city])))
       fail(409,'تغير السعر أو التوصيل. حدّث الصفحة وراجع الإجمالي قبل الطلب.');
     const buyer=account?.role==='buyer'?account.id:null;
-    const checkout=sha(JSON.stringify([data.checkout,buyer,p.id,name,city,size,color]));
-    const {id,item,price,delivery,delivery_pending}=await one(`INSERT INTO @orders(id,store,product,buyer,item,name,city,size,color,price,delivery,status,created,checkout,delivery_pending,shop_name)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,5,?,?,?,?)
+    const shape=clean(data.shape,45);
+    if(shape&&!v.gallery.some(item=>item.shape===shape&&(!item.color||item.color===color)))fail(409,'راجع الشكل واللون المحددين.');
+    const checkout=sha(JSON.stringify([data.checkout,buyer,p.id,name,city,size,color,shape]));
+    const {id,item,price,delivery,delivery_pending}=await one(`INSERT INTO @orders(id,store,product,buyer,item,name,city,size,color,price,delivery,status,created,checkout,delivery_pending,shop_name,shape)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,5,?,?,?,?,?)
       ON CONFLICT(checkout) DO UPDATE SET checkout=excluded.checkout RETURNING id,item,price,delivery,delivery_pending`,
-    randomBytes(6).toString('hex').toUpperCase(),p.store,p.id,buyer,p.name,name,city,size,color,p.price,deliveryPending?0:shipping[city],Date.now(),checkout,Number(deliveryPending),store.name);
+    randomBytes(6).toString('hex').toUpperCase(),p.store,p.id,buyer,p.name,name,city,size,color,p.price,deliveryPending?0:shipping[city],Date.now(),checkout,Number(deliveryPending),store.name,shape);
     const message=[
       `مرحبًا، أودّ طلب هذه القطعة من ${store.name} عبر رونق.`,
       '',
@@ -576,6 +628,7 @@ async function api(req,res,path,defer) {
       `الصنف: ${categories[p.category] ?? p.category}`,
       `القطعة: ${item}`,
       `رقم المنتج: #${p.id}`,
+      ...(shape?['الشكل: '+shape]:[]),
       ...(size?[`المقاس: ${size}`]:[]),
       ...(color?[`اللون: ${color}`]:[]),
       '',
@@ -613,11 +666,11 @@ async function api(req,res,path,defer) {
     const image=hasGallery?gallery[0]?.src ?? '':photo(data.image);
     const values=[name,data.category,money(data.price),image,JSON.stringify(variants(data.sizes)),JSON.stringify(colors),clean(data.description,650),Number(Boolean(data.hidden)),Number(Boolean(data.published))];
     if (data.id) {
-      const galleryAssignment=hasGallery?',gallery=?':'';
-      if (hasGallery) values.push(JSON.stringify(gallery));
+      const galleryAssignment=hasGallery?',gallery=?,slides=?':'';
+      if (hasGallery) values.push(JSON.stringify(gallery),slideIndex(gallery));
       if (!(await run('UPDATE @products SET name=?,category=?,price=?,image=?,sizes=?,colors=?,description=?,hidden=?,published=?'+galleryAssignment+' WHERE id=? AND store=? AND deleted=0',...values,productId(data.id),store.slug)).changes) fail(404,'المنتج غير موجود.');
     } else {
-      await run('INSERT INTO @products(store,name,category,price,image,sizes,colors,description,hidden,published,gallery) VALUES(?,?,?,?,?,?,?,?,?,?,?)',store.slug,...values,JSON.stringify(gallery));
+      await run('INSERT INTO @products(store,name,category,price,image,sizes,colors,description,hidden,published,gallery,slides) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',store.slug,...values,JSON.stringify(gallery),slideIndex(gallery));
     }
     return {ok:true};
   }
@@ -681,9 +734,9 @@ export async function handleApi(req,res,defer=()=>{}) {
     }
     if(req.method==='GET'&&path==='/api/photo'){
       const id=productId(new URL(req.url,'http://localhost').searchParams.get('id'));
-      const image=await publicPhoto(id);
+      const image=await publicPhoto(id,Number(new URL(req.url,'http://localhost').searchParams.get('slot')));
       res.setHeader('Content-Type',image.type);
-      res.setHeader('Cache-Control','public, max-age=30');
+      res.setHeader('Cache-Control','public, max-age=0, must-revalidate');
       return res.end(image.bytes);
     }
     const result=await api(req,res,path,defer);

@@ -591,3 +591,15 @@ html{scroll-padding-bottom:106px}
   .item-actions .button{width:100%}
   body:has(input:focus,textarea:focus,select:focus) .dock{display:none}
 }
+.card-gallery{position:relative;isolation:isolate;border-radius:calc(var(--curve) - var(--rim));overflow:hidden}
+.card-rail{display:flex;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:none}
+.card-rail::-webkit-scrollbar{display:none}
+.card-rail .product-photo{flex:0 0 100%;min-width:0;scroll-snap-align:start;scroll-snap-stop:always}
+.card-count,.card-label{position:absolute;pointer-events:none;color:white;background:#0c2924ce;font-size:.74rem;padding:3px 9px;border-radius:14px;max-width:90%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-count{top:8px;left:8px;font-variant-numeric:tabular-nums}
+.card-label{bottom:8px;right:8px}
+.card-gallery .step{position:absolute;top:50%;transform:translateY(-50%);border:0;border-radius:50%;background:#fffe;color:#143c30;width:34px;height:34px;font:24px/1 sans-serif;direction:ltr;cursor:pointer}
+.card-gallery .prev{right:5px}.card-gallery .next{left:5px}
+@media(hover:none){.card-gallery .step{display:none}}
+.gallery-entry{min-width:0}.gallery-actions button{min-height:38px}
+.shape-caption{text-align:center;color:var(--pine);overflow-wrap:anywhere}

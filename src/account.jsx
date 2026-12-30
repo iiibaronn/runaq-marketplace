@@ -100,6 +100,35 @@ export function Admin(){
     })}
   </div>;
 }
+let googleLibrary;
+function GoogleSignIn({onToken}){
+  const target=React.useRef(null);
+  const handle=React.useRef(onToken);
+  handle.current=onToken;
+  useEffect(()=>{
+    let live=true;
+    async function render(){
+      const config=await api('/google/config');
+      if(!config.enabled||!live)return;
+      googleLibrary??=new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.src='https://accounts.google.com/gsi/client';
+        script.async=true;
+        script.onload=resolve;script.onerror=reject;
+        document.head.append(script);
+      });
+      await googleLibrary;
+      if(!live)return;
+      const gis=window.google.accounts.id;
+      gis.initialize({client_id:config.clientId,nonce:config.nonce,auto_select:false,
+        callback:response=>{if(live)handle.current(response.credential);}});
+      gis.renderButton(target.current,{theme:'outline',size:'large',shape:'pill',locale:'ar',text:'continue_with',width:Math.min(target.current.clientWidth,360)});
+    }
+    render().catch(()=>{googleLibrary=undefined;});
+    return ()=>{live=false;};
+  },[]);
+  return <div ref={target} style={{display:'grid',justifyItems:'center',minWidth:0}}/>;
+}
 export function Auth({params,setAccount,go,Link,verification}) {
   const role=params.get('role')==='seller'?'seller':'buyer';
   const signup=params.get('mode')==='signup';
@@ -108,16 +137,26 @@ export function Auth({params,setAccount,go,Link,verification}) {
   const next=nextPath(params,role==='seller'?'/dashboard':'/account');
   const suffix='&next='+encodeURIComponent(next);
   const mode=signup?'signup':'login';
+  const [googleToken,setGoogleToken]=useState('');
+  const googleLogin=credential=>action(async()=>{
+    const result=await api('/google/login',{role,credential});
+    if(result.needsLink){setGoogleToken(credential);return;}
+    setAccount(result.account);go(next);
+  });
   function submit(e) {
     e.preventDefault();const data=values(e);
     action(async()=>{
-      const r=await api('/'+mode,{...data,role,remember:signup||data.remember==='on'});
+      const r=await api('/'+mode,{...data,role,googleToken,remember:signup||data.remember==='on'});
       setAccount(r.account);
       go(next);
     });
   }
   return <AuthShell title={signup?(role==='seller'?'افتح متجرك':'أنشئ حسابك'):'تسجيل الدخول'} subtitle={role==='seller'?'حساب التاجر في رونق.':'تصفّح مشترياتك وفواتيرك وتابع التجّار.'}>
     <div className="segmented"><Link className={role==='buyer'?'selected':''} to={'/auth?role=buyer&mode='+mode}>حساب الزبون</Link><Link className={role==='seller'?'selected':''} to={'/auth?role=seller&mode='+mode}>حساب التاجر</Link></div>
+    {googleToken?<div className="form">
+      <Notice>{signup?'أكمل بيانات الحساب لربطه بحساب Google.':'أدخل رقم الهاتف وكلمة المرور مرة واحدة لربط حسابك بحساب Google.'}</Notice>
+      <button type="button" className="text-link" onClick={()=>setGoogleToken('')}>إلغاء الربط</button>
+    </div>:<GoogleSignIn onToken={googleLogin}/>}
     <form className="form" onSubmit={submit}>
       {signup&&<label className="field">اسمك<input name="display" autoComplete="name" required maxLength={65}/></label>}
       {signup&&role==='seller'&&<label className="field">اسم المتجر<input name="shop" required maxLength={65}/></label>}
@@ -127,7 +166,7 @@ export function Auth({params,setAccount,go,Link,verification}) {
       {!signup&&verification&&<Link className="text-link forgot-password" to={'/reset-password?role='+role+suffix}>نسيت كلمة المرور؟</Link>}
       {!signup&&<label className="check"><input type="checkbox" name="remember" defaultChecked/>ابقني مسجّل الدخول على هذا الجهاز</label>}
       <ErrorText>{error}</ErrorText>
-      <button className="button" disabled={pending}>{pending?'لحظة…':signup?'إنشاء الحساب':'دخول'}<ArrowLeft size={17}/></button>
+      <button className="button" disabled={pending}>{pending?'لحظة…':googleToken?(signup?'إنشاء الحساب وربطه':'ربط الحساب والدخول'):signup?'إنشاء الحساب':'دخول'}<ArrowLeft size={17}/></button>
       <Link className="text-link" to={'/auth?role='+role+'&mode='+(signup?'login':'signup')+suffix}>{signup?'عندك حساب؟ سجّل الدخول':'أول مرة؟ أنشئ حسابك'}</Link>
     </form>
   </AuthShell>;
@@ -216,7 +255,7 @@ function SignOut({account,setAccount,go}) {
 }
 function OrderRows({orders,children}) {
   return orders.length?<div className="orders">{orders.map(o=><article key={o.id} className="order panel">
-    <div><span className="subtle"><bdi>#{o.id}</bdi> · {new Date(o.created).toLocaleDateString('ar-LY')}</span><h3>{o.item}</h3><p>{o.name} · {o.city}{o.size?' · '+o.size:''}{o.color?' · '+o.color:''}</p></div>
+    <div><span className="subtle"><bdi>#{o.id}</bdi> · {new Date(o.created).toLocaleDateString('ar-LY')}</span><h3>{o.item}</h3><p>{o.name} · {o.city}{o.shape?' · '+o.shape:''}{o.size?' · '+o.size:''}{o.color?' · '+o.color:''}</p></div>
     <div><span className="status">{statuses[o.status]}</span><p>{o.delivery_pending?'سعر القطعة '+formatPrice(o.price):formatPrice(o.price+o.delivery)}</p>{o.delivery_pending&&<small>التوصيل بالتنسيق مع التاجر</small>}</div>
     {children?.(o)}
   </article>)}</div>:<Empty>لا توجد طلبات هنا حاليًا.</Empty>;
@@ -236,7 +275,7 @@ export function Account(props) {
         <h2>فاتورة الطلب</h2><h3>{invoice.shop_name||invoice.store}</h3>
         <p>تاريخ الطلب {new Date(invoice.created).toLocaleDateString('ar-LY',{timeZone:'Africa/Tripoli'})} · تم التحصيل</p>
         <p>{invoice.name} · {invoice.city}</p>
-        <p>{[invoice.color,invoice.size].filter(Boolean).join(' · ')}</p><p><bdi>#{invoice.id}</bdi></p><p>{invoice.item} — {formatPrice(invoice.price)}</p><p>التوصيل — {invoice.delivery_pending?'بالتنسيق مع التاجر':formatPrice(invoice.delivery)}</p>{!invoice.delivery_pending&&<p><strong>الإجمالي {formatPrice(invoice.price+invoice.delivery)}</strong></p>}
+        <p>{[invoice.shape,invoice.color,invoice.size].filter(Boolean).join(' · ')}</p><p><bdi>#{invoice.id}</bdi></p><p>{invoice.item} — {formatPrice(invoice.price)}</p><p>التوصيل — {invoice.delivery_pending?'بالتنسيق مع التاجر':formatPrice(invoice.delivery)}</p>{!invoice.delivery_pending&&<p><strong>الإجمالي {formatPrice(invoice.price+invoice.delivery)}</strong></p>}
         <div className="inline no-print"><button className="button" onClick={()=>print()}>طباعة الفاتورة</button><button className="button secondary" onClick={()=>setInvoice(null)}>كل الفواتير</button></div>
       </section>:<OrderRows orders={tab==='invoices'?buyer.data.orders.filter(o=>o.status===3):buyer.data.orders}>{tab==='invoices'?o=><button className="button secondary" onClick={()=>setInvoice(o)}><FileText size={16}/>عرض الفاتورة</button>:null}</OrderRows>}
     </>}
@@ -376,9 +415,13 @@ function ProductGalleryField({gallery,setGallery,colors,setLoading,pending}) {
   const change=(index,alter)=>setGallery(items=>alter(items,index));
   return <fieldset className="gallery-field" disabled={pending}>
     <legend>صور المنتج</legend>
-    <p className="subtle">أضف حتى 6 صور. الصورة الأولى هي الغلاف، ويمكن ربط كل صورة بلون.</p>
+    <p className="subtle">أضف حتى 6 صور. اختر الصورة الرئيسية ورتّب البقية. يمكنك تحديد الشكل واللون لكل صورة.</p>
     {gallery.length>0&&<div className="gallery-editor">{gallery.map((photo,index)=><div className="gallery-entry" key={photo.src}>
       <img src={photo.src} alt={index===0?'معاينة الغلاف':'معاينة الصورة'}/>
+      <label className="field">الشكل (اختياري)<input maxLength={45} placeholder="مثلا دائري" value={photo.shape||''} onChange={e=>{
+        const shape=e.target.value;
+        change(index,(items,i)=>items.map((item,n)=>i===n?{...item,shape}:item));
+      }}/></label>
       {colors.length>0&&<label className="field">لون الصورة
         <select value={colors.includes(photo.color)?photo.color:''} onChange={e=>{
           const color=e.target.value;
@@ -386,7 +429,13 @@ function ProductGalleryField({gallery,setGallery,colors,setLoading,pending}) {
         }}><option value="">كل الألوان</option>{colors.map(color=><option key={color}>{color}</option>)}</select>
       </label>}
       <div className="gallery-actions">
-        {index===0?<small>الغلاف</small>:<button type="button" className="plain" onClick={()=>change(index,(items,i)=>[items[i],...items.filter((_,n)=>n!==i)])}>اجعلها الغلاف</button>}
+        <span>صورة {index+1}</span>
+        {[-1,1].map(step=>gallery[index+step]&&<button key={step} type="button" className="plain" onClick={()=>change(index,(items,i)=>{
+          const sorted=[...items];
+          sorted.splice(i+step,0,...sorted.splice(i,1));
+          return sorted;
+        })}>{step<0?'تقديم':'تأخير'}</button>)}
+        {index===0?<small>الرئيسية</small>:<button type="button" className="plain" onClick={()=>change(index,(items,i)=>[items[i],...items.filter((_,n)=>n!==i)])}>اجعلها الرئيسية</button>}
         <button type="button" className="plain" onClick={()=>change(index,(items,i)=>items.filter((_,n)=>n!==i))}>إزالة</button>
       </div>
     </div>)}</div>}

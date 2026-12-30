@@ -101,11 +101,45 @@ export function LoadingProducts() {
 export function Empty({children}) {
   return <div className="empty"><ShoppingBag size={26} strokeWidth={1.4}/><p>{children}</p></div>;
 }
+function CardGallery({product,Link,to}){
+  const rail=useRef(null);
+  const [index,setIndex]=useState(0);
+  const [active,setActive]=useState(false);
+  const photos=product.images;
+  const label=[photos[index]?.shape,photos[index]?.color].filter(Boolean).join(' · ');
+  function move(i){
+    const node=rail.current;
+    setActive(true);
+    node.scrollTo({left:-i*node.clientWidth,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  }
+  return <div className="card-gallery" onPointerDown={()=>setActive(true)} onFocus={()=>setActive(true)}
+    onKeyDown={e=>{
+      if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;
+      e.preventDefault();
+      move(Math.min(photos.length-1,Math.max(0,index+(e.key==='ArrowLeft'?1:-1))));
+    }}>
+    <div className="card-rail" ref={rail} dir="rtl" onScroll={e=>{
+      const el=e.currentTarget;
+      setActive(true);
+      setIndex(Math.min(photos.length-1,Math.round(Math.abs(el.scrollLeft)/el.clientWidth)));
+    }}>
+      {photos.map((photo,i)=><Link key={i} to={to+'&photo='+i+'&expand=1'} className="product-photo"
+        tabIndex={i===index?0:-1} aria-label={product.name+'، صورة '+(i+1)}>
+        {(!i||active&&Math.abs(i-index)<=1)&&<img draggable="false" loading={i?'eager':'lazy'} decoding="async" src={photo.src} alt={photo.shape||photo.color||product.name}/>}
+      </Link>)}
+    </div>
+    <bdi className="card-count" dir="ltr">{index+1} / {photos.length}</bdi>
+    {label&&<span className="card-label">{label}</span>}
+    {index>0&&<button type="button" className="step prev" aria-label="الصورة السابقة" onClick={()=>move(index-1)}>›</button>}
+    {index<photos.length-1&&<button type="button" className="step next" aria-label="الصورة التالية" onClick={()=>move(index+1)}>‹</button>}
+  </div>;
+}
 export function ProductCard({product,store,Link}) {
+  const to='/product/'+product.id+'?store='+encodeURIComponent(product.store);
   return <Reveal as="article" className="product">
-    <Link className="product-photo" to={'/product/'+product.id+'?store='+encodeURIComponent(product.store)} aria-label={product.name}>
+    {product.images?.length>1?<CardGallery key={product.id} {...{product,Link,to}}/>:<Link className="product-photo" to={'/product/'+product.id+'?store='+encodeURIComponent(product.store)} aria-label={product.name}>
       {product.image?<img src={product.image} alt="" loading="lazy" decoding="async" />:<ShoppingBag size={42} strokeWidth={1}/>}
-    </Link>
+    </Link>}
     <div className="product-meta"><div><Link className="product-store" to={'/merchant/'+product.store}>{store?.logo&&<img src={store.logo} alt="" loading="lazy"/>}{store?.name || categories[product.category]}</Link><h3><Link to={'/product/'+product.id+'?store='+encodeURIComponent(product.store)}>{product.name}</Link></h3><strong>{formatPrice(product.price)}</strong></div>
       <Link to={'/product/'+product.id+'?store='+encodeURIComponent(product.store)} className="circle" aria-label={'عرض '+product.name}><ArrowLeft size={17}/></Link></div>
   </Reveal>;
