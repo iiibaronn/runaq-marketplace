@@ -50,7 +50,7 @@ function Verification({phone,role,pending,action}){
     <button type="button" className="button secondary" disabled={pending||left>0||phone.length!==9}
       onClick={()=>action(async()=>{
         const start=Date.now();
-        await api(role==='admin'?'/admin/code':'/signup/code',{phone,role});
+        await api(role==='admin'?'/admin?op=code':'/signup-code',{phone,role});
         setUntil(start+30000);setLeft(Math.ceil((start+30000-Date.now())/1000));
       })}>{left>0?'إعادة الإرسال بعد '+left+' ثانية':until?'أعد إرسال الرمز':'أرسل رمز واتساب'}</button>
     <label className="field">رمز التحقق من واتساب<input key={until} name="code" dir="ltr" autoComplete="one-time-code" inputMode="numeric" required pattern="[0-9٠-٩۰-۹]{6}" maxLength={6}/></label>
@@ -70,7 +70,7 @@ export function Admin(){
   if(!data) return <AuthShell title="إدارة رونق" subtitle="الدخول برقم المالك المعتمد">
     <form className="form" onSubmit={event=>{
       event.preventDefault();const {code}=values(event);
-      action(async()=>{await api('/admin/login',{phone,code});reload();});
+      action(async()=>{await api('/admin?op=login',{phone,code});reload();});
     }}>
       <PhoneField value={phone} onChange={setPhone}/>
       <Verification key={phone} {...{phone,pending,action}} role="admin"/>
@@ -81,12 +81,12 @@ export function Admin(){
     const label=blocked?'إعادة العرض':'إيقاف العرض';
     return <button className="button secondary" disabled={pending} onClick={()=>{
       if(window.confirm(label+' — '+name+'؟')) action(async()=>{
-        await api('/admin/moderate',{kind,id,block:!blocked});reload();
+        await api('/admin?op=moderate',{kind,id,block:!blocked});reload();
       });
     }}>{label}</button>;
   }
   return <div className="wrap page">
-    <div className="section-head"><h1>إدارة رونق</h1><button className="button secondary" onClick={()=>action(async()=>{await api('/admin/logout',{});setPhone('');reload();})}>خروج</button></div>
+    <div className="section-head"><h1>إدارة رونق</h1><button className="button secondary" onClick={()=>action(async()=>{await api('/admin?op=logout',{});setPhone('');reload();})}>خروج</button></div>
     <p>{data.shops.length} متجر · {data.products.length} منتج</p>
     <label className="field">بحث في المتاجر والمنتجات<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
     <ErrorText>{error}</ErrorText>
@@ -108,7 +108,7 @@ function GoogleSignIn({onToken}){
   useEffect(()=>{
     let live=true;
     async function render(){
-      const config=await api('/google/config');
+      const config=await api('/google-config');
       if(!config.enabled||!live)return;
       googleLibrary??=new Promise((resolve,reject)=>{
         const script=document.createElement('script');
@@ -139,7 +139,7 @@ export function Auth({params,setAccount,go,Link,verification}) {
   const mode=signup?'signup':'login';
   const [googleToken,setGoogleToken]=useState('');
   const googleLogin=credential=>action(async()=>{
-    const result=await api('/google/login',{role,credential});
+    const result=await api('/google-login',{role,credential});
     if(result.needsLink){setGoogleToken(credential);return;}
     setAccount(result.account);go(next);
   });

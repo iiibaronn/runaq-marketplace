@@ -25,7 +25,7 @@ async function call(path,data,expected=200,authorization){
 const user={role:'seller',shop:'local',display:'local',password:'ExamplePassword123',phone:'910000000'};
 assert.deepEqual((await call('catalog')).products,[]);
 await call('signup',user,400);
-await call('signup/code',user);
+await call('signup-code',user);
 await call('signup',{...user,code});
 await call('signup',{...user,code},400);
 const seller=cookie;
@@ -54,11 +54,11 @@ assert.deepEqual(report.weekly.find(x=>x.product===b),{product:b,views:1,contact
 assert.equal(report.weekly.find(x=>x.product===a).views,3);
 assert.equal(report.orders.length,1);
 cookie='';
-await call('signup/code',{...user,phone:'910000001'});
+await call('signup-code',{...user,phone:'910000001'});
 await call('signup',{...user,phone:'910000001',code});
 await call('seller/delete',{id:b},404);
 await call('admin',undefined,401);
-await call('admin/moderate',{kind:'product',id:b,block:true},401);
+await call('admin?op=moderate',{kind:'product',id:b,block:true},401);
 assert.deepEqual((await call('seller')).weekly,[]);
 now+=7*86400000+10;
 assert.deepEqual((await call('catalog')).trending,[]);
@@ -93,18 +93,18 @@ for(const [category,label] of Object.entries(categories)){
  assert.ok(items.length&&items.every(p=>p.category===category));
 }
 const owner={phone:'910000002'};
-await call('admin/code',owner);
-await call('admin/login',{...owner,code});
+await call('admin?op=code',owner);
+await call('admin?op=login',{...owner,code});
 const admin=cookie;
 const shop=(await call('admin')).products.find(p=>p.id===b).store;
 for(const [kind,id] of [['product',b],['store',shop]]){
- await call('admin/moderate',{kind,id,block:true});
+ await call('admin?op=moderate',{kind,id,block:true});
  assert.ok(!(await call('catalog')).products.some(p=>p.id===b));
  await call('merchant/'+shop+'?product='+b,undefined,404);
  await call('order',order,404);
- await call('admin/moderate',{kind,id,block:false});
+ await call('admin?op=moderate',{kind,id,block:false});
 }
-await call('admin/logout',{});
+await call('admin?op=logout',{});
 cookie=admin;
 await call('admin',undefined,401);
 await call('login',user);
@@ -116,8 +116,8 @@ assert.ok(!(await call('catalog')).products.some(p=>p.id===b));
 await call('merchant/'+shop+'?product='+b,undefined,404);
 await call('order',order,404);
 const vendor=cookie;
-assert.equal((await call('google/config')).enabled,false);
-await call('google/login',{role:'seller'},503);
+assert.equal((await call('google-config')).enabled,false);
+await call('google-login',{role:'seller'},503);
 const gallery=Array.from({length:6},(_,i)=>({src:'https://example.com/'+i+'.jpg',color:'',shape:'شكل '+i}));
 await call('seller/product',{name:'صور',price:10,category:'home',published:true,gallery:[...gallery,gallery[0]]},400);
 await call('seller/product',{name:'صور',price:10,category:'home',published:true,gallery:[gallery[0],gallery[0]]},400);
@@ -133,7 +133,7 @@ assert.equal(listing.price,12500);
 cookie='';
 await call('contact',{slug:shop,product:listing.id});
 const customer={...user,role:'buyer',phone:'910000005'};
-await call('signup/code',customer);
+await call('signup-code',customer);
 await call('signup',{...customer,code});
 const client=cookie;
 const buy={...order,shape:gallery[3].shape,checkout:crypto.randomUUID(),product:listing.id,shownPrice:12500,shownDelivery:null};

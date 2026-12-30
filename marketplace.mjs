@@ -436,7 +436,7 @@ async function api(req,res,path,defer) {
 
   if (req.method==='GET') {
     const params=new URL(req.url,'http://localhost').searchParams;
-    if(path==='/api/google/config'){
+    if(path==='/api/google-config'){
       if(!googleClient)return {enabled:false};
       const nonce=randomBytes(32).toString('hex');
       res.setHeader('Set-Cookie','rq_google='+nonce+'; Path=/api; Max-Age=600; HttpOnly; SameSite=Strict'+secureCookie);
@@ -482,7 +482,7 @@ async function api(req,res,path,defer) {
   }
   if (req.method!=='POST') fail(405,'طريقة الطلب غير مدعومة.');
   const data=await body(req,path==='/api/seller/product'?1800000:350000);
-  if(path==='/api/signup/code') return challenge(data,ip,'signup',true);
+  if(path==='/api/signup-code') return challenge(data,ip,'signup',true);
   if(path==='/api/admin/code') return challenge(data,ip,'admin',true);
   if(path==='/api/admin/login'){
     await challenge(data,ip,'admin',false);
@@ -528,7 +528,7 @@ async function api(req,res,path,defer) {
     await interest(req,res,account,productId(data.product));
     return {ok:true};
   }
-  if(path==='/api/google/login'){
+  if(path==='/api/google-login'){
     await limit('auth:'+ip,40,600000);
     const role=roleValue(data.role);
     const subject=await googleIdentity(req,data.credential);
@@ -723,7 +723,12 @@ export async function handleApi(req,res,defer=()=>{}) {
   res.setHeader('Content-Type','application/json; charset=utf-8');
   res.setHeader('X-Content-Type-Options','nosniff');
   try {
-    const path=new URL(req.url,'http://localhost').pathname;
+    const url=new URL(req.url,'http://localhost');
+    let path=url.pathname;
+    if(req.method==='POST'&&path==='/api/admin'){
+      const op=url.searchParams.get('op');
+      if(['login','code','logout','moderate'].includes(op))path+='/'+op;
+    }
     try { await prepareDatabase(); }
     catch (error) {
       const diagnostic=databaseFailureCode(error);
