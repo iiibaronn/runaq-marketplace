@@ -13,12 +13,12 @@ import { ProductOffers } from './offers.jsx';
 import './style.css';
 
 let routeTo;
-function Link({to,children,onClick,...props}) {
+function Link({to,children,onClick,preserveScroll=false,...props}) {
   return <a href={to} onClick={e=>{
     onClick?.(e);
     if (!e.defaultPrevented && e.button===0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
       e.preventDefault();
-      routeTo(to);
+      routeTo(to,preserveScroll);
     }
   }} {...props}>{children}</a>;
 }
@@ -37,7 +37,7 @@ function installPressFeedback() {
   let press=null;
   function control(event) {
     const el=event.target.closest?.(selector);
-    if(!el || el.matches(':disabled,[aria-disabled="true"]')) return null;
+    if(!el || el.closest('.rq-roles') || el.matches(':disabled,[aria-disabled="true"]')) return null;
     return el.closest('.product') || el.querySelector('.lg-tab-icon') || el;
   }
   function release() {
@@ -123,12 +123,12 @@ function App() {
     window.addEventListener('popstate',pop);
     return ()=>window.removeEventListener('popstate',pop);
   },[]);
-  routeTo=to=>{
+  routeTo=(to,preserveScroll=false)=>{
     if (to===location) { window.scrollTo({top:0});setSearchOpen(false);return; }
     history.pushState(null,'',to);
     setLocation(to);
     setSearchOpen(false);
-    window.scrollTo({top:0,behavior:'instant'});
+    if(!preserveScroll)window.scrollTo({top:0,behavior:'instant'});
   };
   const url=new URL(location,window.location.origin);
   const path=url.pathname;
@@ -146,8 +146,8 @@ function App() {
   else if (path.startsWith('/store/')) page=<Merchant key={path} slug={path.split('/')[2]} account={account}/>;
   else if (path.startsWith('/product/')) page=<Product key={path} id={Number(path.split('/')[2])} storeSlug={params.get('store')} data={catalog} account={account} current={location}/>;
   else if (path==='/about') page=<About/>;
-  else if (path==='/auth') page=<Auth key={location} {...accountProps}/>;
-  else if (path==='/reset-password') page=<Reset key={location} {...accountProps}/>;
+  else if (path==='/auth') page=<Auth {...accountProps}/>;
+  else if (path==='/reset-password') page=<Reset {...accountProps}/>;
   else if (path==='/account') page=<Account {...accountProps}/>;
   else if (path==='/admin') page=<Admin/>;
   else if (path==='/dashboard') page=<Dashboard {...accountProps}/>;

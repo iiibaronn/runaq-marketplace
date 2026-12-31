@@ -139,7 +139,32 @@ function GoogleSignIn({onToken}){
 }
 const phoneAuthVisible=false;
 export function Auth(props){
-  return phoneAuthVisible?<PhoneAuth {...props}/>:<GoogleAccess {...props}/>;
+  return phoneAuthVisible?<PhoneAuth key={props.params.toString()} {...props}/>:<GoogleAccess {...props}/>;
+}
+
+function RoleSwitch({role,pending,Link,go}){
+  const start=React.useRef(null);
+  const href=id=>window.location.pathname+'?role='+id;
+  function swipe(e){
+    const point=start.current;
+    start.current=null;
+    if(!point||pending)return;
+    const touch=e.changedTouches[0];
+    const dx=touch.clientX-point.clientX;
+    if(Math.abs(dx)<28||Math.abs(dx)<1.4*Math.abs(touch.clientY-point.clientY))return;
+    if(e.cancelable)e.preventDefault();
+    const target=dx<0?'seller':'buyer';
+    if(target!==role)go(href(target),true);
+  }
+  return <nav className="rq-roles" data-role={role} aria-label="نوع الحساب"
+    onTouchStart={e=>{start.current=e.touches.length===1?e.touches[0]:null;}}
+    onTouchCancel={()=>{start.current=null;}} onTouchEnd={swipe}>
+    {[['buyer','زبون',ShoppingBag],['seller','تاجر',Store]].map(([id,title,Icon])=>
+      <Link key={id} to={href(id)} preserveScroll aria-current={id===role?'page':undefined}
+        onClick={e=>{if(pending||id===role)e.preventDefault();}}>
+        <Icon size={19} strokeWidth={1.8}/>{title}
+      </Link>)}
+  </nav>;
 }
 
 function GoogleAccess({params,setAccount,go,Link}){
@@ -148,6 +173,9 @@ function GoogleAccess({params,setAccount,go,Link}){
   const [token,setToken]=useState('');
   const [whatsapp,setWhatsapp]=useState('');
   const {pending,error,action,clearError}=useAction();
+  React.useLayoutEffect(()=>{
+    setToken('');setWhatsapp('');clearError();
+  },[role]);
   const next=nextPath(params,seller?'/dashboard':'/account');
   const login=(credential,shop)=>action(async()=>{
     const result=await api('/google-login',{role,credential,create:true,shop,whatsapp});
@@ -163,19 +191,18 @@ function GoogleAccess({params,setAccount,go,Link}){
       </div>
       <div className="rq-content">
         <h1>{token?'أكمل بيانات متجرك':'أهلاً بك في رونق'}</h1>
-        <p>{token?'يستقبل متجرك الطلبات على هذا الرقم.':seller?'أدر متجرك وطلباتك أو افتح متجرًا جديدًا.':'تابع مشترياتك وفواتيرك ومتاجرك المفضلة.'}</p>
+        {token?<p>يستقبل متجرك الطلبات على هذا الرقم.</p>:
+          <p className="rq-caption" aria-live="polite">
+            <span aria-hidden={seller}>تابع مشترياتك وفواتيرك ومتاجرك المفضلة.</span>
+            <span aria-hidden={!seller}>أدر متجرك وطلباتك أو افتح متجرًا جديدًا.</span>
+          </p>}
         {token?<form className="form" onSubmit={e=>{e.preventDefault();login(token,values(e).shop);}}>
           <label className="field">اسم المتجر<input name="shop" required pattern=".*[^ ].*" maxLength={65}/></label>
           <PhoneField name="whatsapp" label="واتساب الطلبات" value={whatsapp} onChange={setWhatsapp}/>
           <button className="button" disabled={pending}>{pending?'جارٍ إنشاء المتجر…':'افتح متجري'}<ArrowLeft size={18}/></button>
           <button type="button" className="text-link" disabled={pending} onClick={()=>{setToken('');setWhatsapp('');clearError();}}>رجوع</button>
         </form>:<>
-          <nav className="rq-roles" aria-label="نوع الحساب">
-            {[['buyer','زبون',ShoppingBag],['seller','تاجر',Store]].map(([id,title,Icon])=>
-              <Link key={id} to={'/auth?role='+id} aria-current={id===role?'page':undefined} onClick={e=>{if(pending||id===role)e.preventDefault();}}>
-                <Icon size={19} strokeWidth={1.8}/>{title}
-              </Link>)}
-          </nav>
+          <RoleSwitch {...{role,pending,Link,go}}/>
           <div className="rq-google" inert={pending}><GoogleSignIn onToken={credential=>login(credential)}/></div>
           <small role="status"><LockKeyhole size={14}/>{pending?'جارٍ تسجيل الدخول…':'للدخول أو إنشاء حساب جديد'}</small>
         </>}
@@ -228,7 +255,7 @@ function PhoneAuth({params,setAccount,go,Link,verification}) {
   </AuthShell>;
 }
 export function Reset(props){
-  return phoneAuthVisible?<PhoneReset {...props}/>:<GoogleAccess {...props}/>;
+  return phoneAuthVisible?<PhoneReset key={props.params.toString()} {...props}/>:<GoogleAccess {...props}/>;
 }
 function PhoneReset({params,Link}) {
   const role=params.get('role')==='seller'?'seller':'buyer';
